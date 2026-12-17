@@ -1,3 +1,4 @@
+import { UnwrapButton } from "../features/unwrapped/UnwrapButton";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type {
@@ -76,7 +77,10 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Dashboard</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        {account?.email && <UnwrapButton email={account.email} />}
+      </div>
 
       {!license.active && (
         <div

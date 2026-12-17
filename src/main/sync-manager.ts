@@ -84,6 +84,10 @@ function invalidateAccountAfterWorker(key: string): void {
   }
 }
 
+export function isAnalysisQueued(email: string): boolean {
+  return pendingAnalysis.has(email);
+}
+
 export function getSyncStatus(email?: string): SyncStatus {
   const key = email ?? getActiveEmail() ?? "";
   const status = statuses.get(key) ?? idleStatus();

@@ -86,7 +86,7 @@ const PII_IS_FREQUENT_SQL = `(
 
 const COMPANY_CONTACT_TYPES: readonly PiiType[] = ["address", "phone"];
 
-const companyIdSql = (vendorAlias: string): string => `
+export const companyIdSql = (vendorAlias: string): string => `
   CASE
     WHEN ${vendorAlias}.company_slug IS NOT NULL
       THEN 'company:' || ${vendorAlias}.company_slug
@@ -103,6 +103,7 @@ const sqlTypes = (types: readonly PiiType[]): string =>
 const seenInCompanyFooterSql = (
   findingAlias: string,
   vendorAlias: string,
+  bounded: boolean,
 ): string => `EXISTS (
   SELECT 1
   FROM pii_findings footer_f
@@ -111,6 +112,7 @@ const seenInCompanyFooterSql = (
   WHERE footer_f.type = ${findingAlias}.type
     AND footer_f.value_normalized = ${findingAlias}.value_normalized
     AND footer_f.in_footer = 1
+    ${bounded ? "AND footer_m.date BETWEEN @start AND @end" : ""}
     AND footer_f.in_quoted_text = 0
     AND ${companyIdSql("footer_v")} = ${companyIdSql(vendorAlias)}
 )`;
@@ -152,6 +154,7 @@ const visibleFindingSql = (
   findingAlias: string,
   vendorAlias: string,
   suppression: SuppressionScope = "excluded",
+  bounded = false,
 ): string => {
   const match = profileMatchSql(findingAlias);
   const typeAllowed = `(
@@ -164,7 +167,7 @@ const visibleFindingSql = (
     AND ${findingAlias}.self_reference = 0
     AND NOT (
       ${findingAlias}.type IN (${sqlTypes(COMPANY_CONTACT_TYPES)})
-      AND ${seenInCompanyFooterSql(findingAlias, vendorAlias)}
+      AND ${seenInCompanyFooterSql(findingAlias, vendorAlias, bounded)}
     )`;
 
   if (suppression === "either") return `(${typeAllowed} AND (${match} OR (${inferred})))`;
@@ -719,4 +722,23 @@ export function confirmPiiFinding(findingId: number): boolean {
   });
 
   return confirm();
+}
+
+// Count identities, not individual values. Never return the grouped values to the renderer.
+export function findingCompanyCounts(db: ReturnType<typeof getDb>, start:number, end:number, eligible: number[]) {
+  // Drive the indexed lookups from vendor totals. Reordering these joins can multiply work by the vendor count.
+  return db.prepare(`WITH vendor_totals AS (
+    SELECT vendor_id, COUNT(*) AS n FROM messages WHERE date BETWEEN @start AND @end GROUP BY vendor_id
+  ), visible AS (
+    SELECT f.type, ${companyIdSql('current_vendor')} AS company,
+      CASE WHEN f.type='phone' AND ${profileMatchSql('f')} THEN 1 END AS matched
+    FROM vendor_totals vendor_total
+    CROSS JOIN vendors current_vendor ON current_vendor.id=vendor_total.vendor_id
+    CROSS JOIN messages m ON m.vendor_id=current_vendor.id
+    CROSS JOIN pii_findings f ON f.message_id=m.id
+    WHERE m.date BETWEEN @start AND @end AND vendor_total.vendor_id IN (SELECT value FROM json_each(?)) AND ${visibleFindingSql('f','current_vendor','excluded',true)}
+    GROUP BY current_vendor.id, f.type, f.value_normalized
+    ${PII_SUMMARY_HAVING}
+  ) SELECT type, COUNT(DISTINCT company) AS companies, COUNT(DISTINCT CASE WHEN matched THEN company END) AS matchedPhones FROM visible
+    GROUP BY type ORDER BY companies DESC,type`).all({start,end}, JSON.stringify(eligible)) as {type:PiiType;companies:number;matchedPhones:number}[];
 }

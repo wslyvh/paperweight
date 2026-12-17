@@ -1,0 +1,101 @@
+import { it, expect } from "vitest";
+import { score } from "./scoring";
+import { identityCard, drafts } from "./cards";
+const sample = {
+  emails: 142832,
+  accounts: 1847,
+  companies: 2900,
+  lists: 843,
+  first: 2003,
+  yearMail: 789,
+  cleaned: 0,
+  unsub: 0,
+  relics: 5,
+  purchase: 0,
+  social: 0,
+};
+it("levels depend only on the earliest year", () => {
+  for (const [i, first] of [
+    2023, 2019, 2015, 2010, 2005, 2000, 1999,
+  ].entries()) {
+    expect(score({ ...sample, first }).rank).toBe(i + 1);
+    expect(score({ ...sample, first, accounts: 1, emails: 12 }).rank).toBe(
+      i + 1,
+    );
+  }
+  expect(score({ ...sample, emails: 100000 }).kg).toBeCloseTo(498.96);
+});
+const role = (changes: Partial<typeof sample>) =>
+  score({ ...sample, accounts: 0, lists: 0, relics: 0, ...changes }).name;
+it("compares account and list density against all emails", () => {
+  expect(role({ emails: 38000, accounts: 1186, lists: 1327 })).toBe(
+    "Newsletter Connoisseur",
+  );
+  expect(role({ emails: 11000, accounts: 653, lists: 500 })).toBe(
+    "Account Collector",
+  );
+  expect(role({ emails: 300, accounts: 10, lists: 10 })).toBe(
+    "Account Collector",
+  );
+  expect(role({ emails: 301, accounts: 10, lists: 10 })).toBe(
+    "Digital Minimalist",
+  );
+});
+it("uses archive-wide activity even for small inboxes and breaks ties predictably", () => {
+  const small = { emails: 200, purchase: 20, social: 20, lists: 30 };
+  expect(role(small)).toBe("Shopaholic");
+  expect(role({ ...small, social: 21 })).toBe("Social Butterfly");
+  expect(role({ ...small, cleaned: 23 })).toBe("Eraser");
+  expect(role({ ...small, cleaned: 23, relics: 5 })).toBe(
+    "Digital Archaeologist",
+  );
+  expect(role({ emails: 900, cleaned: 100, relics: 4 })).toBe(
+    "Digital Minimalist",
+  );
+});
+it("uses elapsed years with a two-year floor", () => {
+  expect(
+    role({ first: 2006, emails: 50000, purchase: 15000, accounts: 2100 }),
+  ).toBe("Digital Hoarder");
+  expect(role({ first: 2006, emails: 49999 })).toBe("Digital Minimalist");
+  expect(score({ ...sample, first: 2024, emails: 6000, relics: 0 })).toMatchObject({
+    name: "Digital Hoarder",
+    reason: "You averaged 2,000 emails a year.",
+  });
+  expect(role({ first: 2024, emails: 25000 })).toBe("Digital Hoarder");
+  expect(role({ first: 2026, emails: 4999 })).toBe("Digital Minimalist");
+});
+it("shares one rounded identity without personal findings", () => {
+  const profile = { ...sample, privateStory: { top: { name: "PRIVATE CO" } } };
+  const card = identityCard(profile);
+  expect(card).toMatchObject({
+    name: "Digital Archaeologist",
+    level: "Internet Elder",
+    weight: "700+ kg",
+    emails: "100,000+",
+  });
+  expect(JSON.stringify(card)).not.toMatch(
+    /PRIVATE CO|2003|142832|142,832|1847|birthday|breach|843/i,
+  );
+});
+it("keeps public hashtags and private drafts separate", () => {
+  const urls = drafts("Digital Archaeologist");
+  expect(Object.keys(urls)).toEqual([
+    "X",
+    "Bluesky",
+    "WhatsApp",
+    "Telegram",
+    "Email",
+  ]);
+  for (const [target, href] of Object.entries(urls)) {
+    const url = new URL(href);
+    const text = url.searchParams.get(target === "Email" ? "body" : "text")!;
+    expect(text).toContain("Digital Archaeologist");
+    expect(text.includes("#PaperweightUnwrapped")).toBe(
+      ["X", "Bluesky"].includes(target),
+    );
+    expect(decodeURIComponent(href)).toContain(
+      "https://paperweight.email/unwrapped",
+    );
+  }
+});
