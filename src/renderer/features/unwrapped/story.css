@@ -321,7 +321,7 @@
   }
 }
 .uw-share {grid-column:1/-1;display:grid;justify-items:center;gap:12px}
-.uw-share canvas {width:min(51vh,78vw,540px);aspect-ratio:1;border-radius:16px;box-shadow:0 12px 40px #13171d99;border:1px solid #53616f}
+.uw-share canvas {width:min(42vh,78vw,480px);aspect-ratio:4/5;border-radius:16px;box-shadow:0 12px 40px #13171d99;border:1px solid #53616f}
 .uw-share>div {flex-wrap:wrap;justify-content:center}
 .uw-share div,:scope .uw-share button {display:flex;align-items:center;gap:10px}
 :scope .uw-share button:disabled {opacity:.55}

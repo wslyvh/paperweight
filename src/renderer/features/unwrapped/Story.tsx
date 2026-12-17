@@ -126,8 +126,8 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     peak.count > runner.count;
   const badges = [
     ...(record ? ["Personal Best"] : []),
-    ...privateStory.memories,
     ...milestones,
+    ...privateStory.memories,
   ].slice(0, 4);
   const experience = (
     <b className="uw-level">
@@ -675,7 +675,7 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     {
       id: "Share",
       accent: "var(--color-primary)",
-      body: <Share image={image} card={identityCard(summary, identity)} />,
+      body: <Share image={image} card={identityCard(summary, history.map(x => x.count), identity)} />,
     },
   ].filter((s) => !s.hidden);
   const main = useRef<HTMLElement>(null);

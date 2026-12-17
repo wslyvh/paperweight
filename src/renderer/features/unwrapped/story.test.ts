@@ -67,16 +67,28 @@ it("uses elapsed years with a two-year floor", () => {
 });
 it("shares one rounded identity without personal findings", () => {
   const profile = { ...sample, privateStory: { top: { name: "PRIVATE CO" } } };
-  const card = identityCard(profile);
+  const card = identityCard(profile, [47611, 0, 95221]);
   expect(card).toMatchObject({
     name: "Digital Archaeologist",
     level: "Internet Elder",
     weight: "700+ kg",
     emails: "100,000+",
+    accounts: "1,800+",
+    activity: [50, 0, 100],
+    badges: ["Time Traveller", "Inbox Heavyweight", "1337"],
   });
   expect(JSON.stringify(card)).not.toMatch(
-    /PRIVATE CO|2003|142832|142,832|1847|birthday|breach|843/i,
+    /PRIVATE CO|privateStory|47611|95221|142832|142,832|1847|birthday|breach|843/i,
   );
+});
+it("separates the cleanup milestone from the character quote", () => {
+  const card = identityCard({ ...sample, relics: 0, cleaned: 20845 }, [142832]);
+  expect(card).toMatchObject({
+    name: "Eraser",
+    fact: "Deleted over 20k emails",
+    quip: "Hasta la vista, data.",
+    activity: [100],
+  });
 });
 it("keeps public hashtags and private drafts separate", () => {
   const urls = drafts("Digital Archaeologist");
