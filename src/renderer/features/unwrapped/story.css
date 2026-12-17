@@ -1,0 +1,437 @@
+@font-face {
+  font-family: UW;
+  src: url(../../../../website/public/fonts/Ubuntu-Medium.ttf);
+}
+@font-face {
+  font-family: UWmono;
+  src: url(../../../../website/public/fonts/JetBrainsMono-Medium.ttf);
+}
+@scope (.unwrap) {
+:scope h1 {overflow-wrap:anywhere}
+
+.uw-wait {--tone:var(--color-primary);align-items:center;justify-content:center;text-align:center}
+.uw-wait img {width:min(28vh,240px);margin-bottom:3vh}
+:scope .uw-wait h1 {font-size:clamp(34px,5vw,80px);margin-bottom:0}
+.uw-ledger {font-size:clamp(18px,2vw,30px);overflow-wrap:anywhere;}
+.uw-ledger > div {display:flex;gap:1em;padding:1vh 0;border-bottom:1px solid #53616f;align-items:baseline}
+.uw-ledger strong {font-family:UWmono;color:var(--tone);min-width:3ch;flex-shrink:0;white-space:nowrap}
+:scope article p {overflow-wrap:anywhere}
+
+:scope {
+  position:fixed;max-width:none;max-height:none;width:100vw;height:100dvh;padding:0;border:0;margin:0;
+  inset: 0;
+  overflow: auto;
+  overflow-x: hidden;
+  background: linear-gradient(125deg, #1a1f27, #292f3b);
+  color: #e1edf1;
+  font:
+    18px UW,
+    sans-serif;
+}
+:scope * {
+  box-sizing: border-box;
+}
+:scope section {
+  padding: 5vh 7vw;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  overflow: clip;
+}
+:scope section:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#bac7d22b 1px, transparent 1.4px) 0 0/19px 19px;
+  mask-image: linear-gradient(105deg, transparent 20%, black);
+  z-index: -1;
+}
+:scope header {
+  font-size: 21px;
+}
+:scope header span,
+:scope em,
+:scope small,
+.uw-badges svg {
+  color: var(--tone);
+  font-style: normal;
+}
+:scope small,
+.uw-level {
+  font:
+    14px UWmono,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+:scope .uw-close {
+  position: absolute;
+  right: 7vw;
+  top: 5vh;
+  background: #242933;
+  color: #b2ccd6;
+  border: 1px solid #53616f;
+  border-radius: 6px;
+  padding: 5px;
+  font: 13px UW;
+}
+.uw-progress,
+:scope footer,
+.uw-options,
+.uw-badges,
+.uw-badges span,
+:scope button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.uw-progress {
+  margin-top: 3vh;
+  gap: 5px;
+}
+:scope footer {
+  justify-content: space-between;
+}
+:scope footer small,
+:scope header small {
+  color: #a1b0c1;
+  font-size: 12px;
+}
+:scope button {
+  cursor: pointer;
+  background: #303846;
+  color: inherit;
+  padding: 14px 20px;
+  font: 16px UW;
+  border: 1px solid #53616f;
+  border-radius: 10px;
+}
+:scope button:hover,
+:scope button[aria-pressed="true"] {
+  color: var(--tone);
+  border-color: currentColor;
+}
+:scope button.primary {
+  background: var(--color-primary);
+  color: #1a1f27;
+  border: 0;
+}
+:scope .uw-progress button {
+  flex: 1;
+  background: linear-gradient(#485362, #485362) center/100% 4px no-repeat;
+  border: none;
+  padding: 10px 0;
+}
+:scope .uw-progress button:is(.lit, :hover) {
+  background-image: linear-gradient(var(--tone), var(--tone));
+}
+:scope main[tabindex="-1"]:focus {outline:none}
+:scope main {
+  display: grid;
+  grid-template-columns: 58% 42%;
+  align-items: center;
+  flex: 1;
+  padding: 4vh 0;
+  animation: uw-in 0.35s ease-out;
+}
+:scope h1 {
+  font: clamp(42px, 5.7vw, 100px)/1.02 UW;
+  letter-spacing: -0.043em;
+  margin: 20px 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+:scope h1.uw-big {
+  font-size: 8vw;
+}
+:scope h2 {
+  font: clamp(24px, 2.8vw, 52px)/1.15 UW;
+  margin: 10px 0;
+  max-width: 21ch;
+}
+:scope p {
+  font: clamp(18px, 1.8vw, 32px)/1.45 UW;
+  color: #b2ccd6;
+  max-width: 39ch;
+  margin: 16px 0;
+}
+.uw-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-primary);
+}
+.uw-level span {display:flex;gap:3px}
+.uw-level i {width:11px;height:13px;border-radius:2px;background:currentColor;
+}
+.uw-badges,
+.uw-options {
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+.uw-badges {
+  font-size: 16px;
+  gap: 20px;
+}
+.uw-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 32px;
+  color: #b2ccd6;
+}
+.uw-stats strong {
+  display: block;
+  color: var(--tone);
+  font: 3.3vw UW;
+}
+.uw-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tone) 17%, transparent), transparent 69%);
+}
+.uw-art i {
+  position: absolute;
+  inset: 1%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--tone) 24%, transparent);
+}
+.uw-art i:before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 8px;
+  width: 8px;
+  background: var(--tone);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 16px var(--tone);
+}
+.uw-art i:first-child {
+  transform: rotate(138deg);
+}
+.uw-art i:nth-child(2) {
+  inset: 12%;
+  transform: rotate(40deg);
+}
+.uw-art i:nth-child(3) {
+  inset: 23%;
+  transform: rotate(222deg);
+}
+.uw-stone {
+  position: absolute;
+  inset: 9%;
+  background: url(../../../../website/public/icon.png) center/contain no-repeat;
+  z-index: 1;
+  filter: drop-shadow(0 10px 10px #10141b66);
+}
+.stack .uw-stone {
+  inset: 2% 20% 38%;
+  animation: uw-rise 0.8s ease-out;
+}
+.uw-pages {
+  position: absolute;
+  bottom: 12%;
+  width: 61%;
+  height: 34%;
+  filter: drop-shadow(0 20px 12px #1117);
+  transform-origin: bottom;
+  animation: uw-stack 0.8s ease-out;
+}
+.uw-pages div {
+  background: linear-gradient(170deg, #faf9ea, #bac2c8);
+  height: 7%;
+  margin-top: -1.6%;
+  box-shadow: 0 2px 0 #6b787f;
+  border-radius: 3px;
+}
+.uw-pages div:first-child {
+  height: 20%;
+  margin-top: 0;
+}
+@keyframes uw-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes uw-rise {
+  from {
+    transform: translateY(57%);
+  }
+}
+@keyframes uw-stack {
+  from {
+    transform: scaleY(0.04);
+  }
+}
+@media (max-width: 730px) {
+  :scope section {
+    padding: 20px 6vw;
+  }
+  :scope header {
+    font-size: 16px;
+  }
+  :scope header small {
+    display: none;
+  }
+  :scope .uw-close {
+    right: 6vw;
+    top: 16px;
+    width: 34%;
+  }
+  :scope main {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: center;
+    gap: 12px;
+  }
+  .uw-art {
+    width: min(44vw, 24vh);
+  }
+  :scope article {
+    width: 100%;
+  }
+  :scope h1 {
+    font-size: 10vw;
+    margin: 12px 0;
+  }
+  :scope h1.uw-big {
+    font-size: 14vw;
+  }
+  .uw-stats strong {
+    font-size: 7vw;
+  }
+  :scope button {
+    padding: 12px;
+    font-size: 14px;
+  }
+  :scope footer small {
+    max-width: 13ch;
+  }
+  .uw-options {
+    gap: 6px;
+  }
+  .uw-badges {
+    gap: 10px;
+  }
+}
+.uw-share {grid-column:1/-1;display:grid;justify-items:center;gap:12px}
+.uw-share canvas {width:min(42vh,78vw,480px);aspect-ratio:4/5;border-radius:16px;box-shadow:0 12px 40px #13171d99;border:1px solid #53616f}
+.uw-share>div {flex-wrap:wrap;justify-content:center}
+.uw-share div,:scope .uw-share button {display:flex;align-items:center;gap:10px}
+:scope .uw-share button:disabled {opacity:.55}
+:scope .uw-social button {padding:10px;background:transparent;border:0}
+:scope .uw-social button:hover {background:#303846}
+:scope main[data-scene="Share"] {padding:1vh 0}
+
+.year {
+  font: 8vw/0.95 UW;
+  letter-spacing: -0.06em;
+  color: var(--tone);
+}
+.dots {
+  margin: auto;
+}
+.dots strong {
+  font: 3.2vw UW;
+}
+.dots > div {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1vw;
+  margin: 22px 0;
+}
+.dots i {
+  border-radius: 100%;
+  background: var(--tone);
+  width: 0.9vw;
+  height: 0.9vw;
+  animation: uw-in 0.26s backwards;
+}
+.year {
+  font-size: min(19vw, 30vh);
+  text-align: center;
+  line-height: 0.82;
+  transform: rotate(8deg);
+}
+:scope [data-scene="Personality"] .uw-badges span {
+  animation: uw-in 0.45s backwards;
+}
+.uw-badges span:nth-child(2) {
+  animation-delay: 0.15s !important;
+}
+.uw-badges span:nth-child(3) {
+  animation-delay: 0.3s !important;
+}
+:scope [data-scene="Personality"] .uw-art::before {
+  content:"";position:absolute;inset:0;
+  background: repeating-conic-gradient(color-mix(in srgb,var(--tone) 15%,transparent) 0 2deg, transparent 2deg 14deg);
+  mask-image: radial-gradient(black 55%, transparent 71%);
+}
+:scope [data-scene="Personality"] .uw-stone {
+  z-index: 1;
+}
+.uw-wardrobe {display:grid;justify-items:center;gap:1.5vh;width:100%}
+.uw-wardrobe .uw-art {max-width:45vh}
+.uw-outfits {display:flex;gap:12px}
+.uw-outfits button {padding:5px;width:clamp(48px,8vh,76px);border:2px solid #ffffff24;border-radius:14px;background:#ffffff08;cursor:pointer}
+.uw-outfits button:hover {background:#ffffff18}
+.uw-outfits button[aria-pressed=true] {border-color:var(--tone);background:#9fe88d1a}
+.uw-art.stack .uw-pages {
+  height: var(--stack);
+  bottom: 7%;
+  display: flex;
+  flex-direction: column;
+}
+.uw-art.stack .uw-pages div {
+  margin: 0;
+  flex: 1;
+}
+.uw-art.stack .uw-stone {
+  inset: auto 0 calc(var(--stack) - 0.5%);
+  height: 60%;
+}
+@media (max-width: 820px) {
+  .dots > div {
+    gap: 5px;
+  }
+  .dots i {
+    width: 7px;
+    height: 7px;
+  }
+  .dots strong {
+    font-size: 24px;
+  }
+  .year {
+    font-size: 14vw;
+  }
+  :scope [data-scene="Relationships"] {
+    flex-direction: column;
+  }
+  .uw-badges span {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :scope * {
+    animation: none !important;
+  }
+}
+
+
+.uw-plane {color:var(--tone);width:min(18vw,220px);opacity:.65}
+.uw-ledger span small {display:block;color:var(--tone);font-size:14px;margin-bottom:4px}
+.uw-ledger .uw-phone {color:var(--tone)}
+.uw-history {width:100%; min-width:0}
+.uw-years {height:24vh;display:flex;align-items:end;gap:clamp(2px,.3vw,6px);border-bottom:1px solid #53616f}
+.uw-years i {flex:1;background:var(--tone);border-radius:3px 3px 0 0}
+.uw-axis,.uw-history .uw-ledger>div {display:flex;justify-content:space-between}
+.uw-axis {font:14px UWmono;color:#b2ccd6;margin:8px 0 18px}
+.uw-history .uw-ledger {font-size:clamp(15px,1.55vw,24px)}
+:scope [data-scene="Relationships"] .uw-ledger {font-size:clamp(16px,1.75vw,26px)}
+}

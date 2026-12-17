@@ -63,6 +63,9 @@ export function getBreachLookup(d: Database.Database) {
   d.function("has_breach", (domain) =>
     typeof domain === "string" && lookup.find(domain).length > 0 ? 1 : 0,
   );
+  d.function("has_breach", (domain, end) =>
+    typeof domain === "string" && typeof end === "number" && lookup.find(domain).some(b => Date.parse(b.breach_date) <= end) ? 1 : 0,
+  );
   lookups.set(d, lookup);
   return lookup;
 }
