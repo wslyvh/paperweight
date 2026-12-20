@@ -803,7 +803,7 @@
     ],
     "address": "Basic-Fit International BV, Wegalaan 60, 2132 JC Hoofddorp, The Netherlands",
     "web": "https://www.basic-fit.com",
-    "webform": "https://www.basic-fit.com/en-nl/about-basic-fit/privacy-statement",
+    "sources": ["https://www.basic-fit.com/en-nl/about-basic-fit/privacy-statement"],
     "email": "requestprivacy@basic-fit.com",
     "suggested-transport-medium": "email",
     "quality": "verified",
@@ -1022,7 +1022,7 @@
   ],
   "address": "Kundratka 2359/17a, 180 00 Prague 8 - Libeň, Czech Republic",
   "web": "https://trezor.io",
-  "webform": "https://data.trezor.io/legal/privacy-policy.html",
+  "sources": ["https://data.trezor.io/legal/privacy-policy.html"],
   "email": "info@trezor.io",
   "suggested-transport-medium": "email",
   "quality": "tested",
@@ -1659,5 +1659,51 @@
     "comments": [
       "https://www.reddit.com/settings/data-request is a data-copy/export form, not an erasure request form."
     ]
+  },
+  {
+    "slug": "drawboard",
+    "relevant-countries": [
+      "all"
+    ],
+    "name": "Drawboard Pty Ltd.",
+    "address": "Level 4\n99 Queen Street\nMelbourne, 3000\nAustralia",
+    "email": "privacy@drawboard.com",
+    "web": "https://www.drawboard.com",
+    "sources": [
+      "https://www.drawboard.com/privacy",
+      "https://github.com/datenanfragen/data/pull/2585"
+    ],
+    "suggested-transport-medium": "email",
+    "quality": "verified"
+  },
+  {
+    "slug": "kinguin-net",
+    "relevant-countries": [
+      "all"
+    ],
+    "categories": [
+      "entertainment"
+    ],
+    "name": "Kinguin Digital Limited",
+    "address": "5/F Chung Nam Building\n1 Lockhart Road\nWan Chai\nHong Kong",
+    "email": "gdpr@kinguin.io",
+    "web": "https://www.kinguin.net",
+    "sources": [
+      "https://www.kinguin.net/privacy-policy-cookie-restriction-mode",
+      "https://github.com/datenanfragen/data/pull/3302",
+      "https://support.kinguin.net/hc/en-us/articles/16561764865693-I-want-to-delete-my-account-what-should-I-do"
+    ],
+    "required-elements": [
+      {
+        "desc": "Name",
+        "type": "name"
+      },
+      {
+        "desc": "Email",
+        "type": "email"
+      }
+    ],
+    "suggested-transport-medium": "email",
+    "quality": "verified"
   }
 ]
