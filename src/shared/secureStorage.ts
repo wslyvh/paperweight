@@ -2,6 +2,7 @@ export const STORAGE_SAVE_ERROR = "Paperweight couldn't access your computer's s
 export const STORAGE_READ_ERROR = "Paperweight couldn't access your computer's secure storage to read your saved sign-in details.";
 export const STORAGE_UNAVAILABLE_ERROR = "Paperweight couldn't access your computer's secure storage.";
 export const DATA_UNLOCK_ERROR = "Paperweight couldn't unlock your local data.";
+export const CREDENTIALS_UNAVAILABLE_ERROR = "Saved credentials are unavailable. Reconnect this account to resume syncing. Your indexed mail and settings are still here.";
 
 export type StorageState = "ready" | "unavailable" | "locked" | "busy" | "failed";
 

@@ -1,5 +1,6 @@
 import { getElectron } from "../electronRuntime";
-import { SecureStorageError } from "../secureStorage";
+import { SecureStorageError, UnreadableSecureFileError } from "../secureStorage";
+import { CREDENTIALS_UNAVAILABLE_ERROR } from "@shared/secureStorage";
 import { join } from "path";
 import {
   loadCredentials,
@@ -323,12 +324,15 @@ export async function updateServerConfig(
 export async function getAccountInfo(): Promise<AccountInfo> {
   let creds: Awaited<ReturnType<typeof loadCredentials>>;
   let storageError: string | undefined;
+  let credentialsUnreadable = false;
   try {
     creds = await loadCredentials(getActiveEmail());
-    if (!creds) storageError = "Saved credentials are unavailable. Reconnect this account to resume syncing. Your indexed mail and settings are still here.";
+    if (!creds) storageError = CREDENTIALS_UNAVAILABLE_ERROR;
   } catch (error) {
     if (!(error instanceof SecureStorageError)) throw error;
-    storageError = error.message;
+    // An unreadable file needs a new sign-in; unavailable storage needs a retry.
+    credentialsUnreadable = error instanceof UnreadableSecureFileError;
+    storageError = credentialsUnreadable ? CREDENTIALS_UNAVAILABLE_ERROR : error.message;
   }
   const totalMessages = getDb().prepare("SELECT COUNT(*) FROM messages").pluck().get() as number;
   const syncState = getSyncState();
@@ -348,7 +352,7 @@ export async function getAccountInfo(): Promise<AccountInfo> {
   return {
     email: getSetting("accountEmail") || "",
     providerType: creds?.providerType ?? listAccounts().find((entry) => entry.email === getActiveEmail())?.providerType ?? "none",
-    credentialsMissing: !hasCredentials(),
+    credentialsMissing: credentialsUnreadable || !hasCredentials(),
     storageError,
     registeredAt: parseInt(getSetting("registeredAt") || "0", 10) || undefined,
     lastSyncAt: syncState.last_sync_at,

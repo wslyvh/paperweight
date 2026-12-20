@@ -91,6 +91,7 @@ export default function Settings() {
   const licenseSectionRef = useRef<HTMLDivElement>(null);
   const accountsSectionRef = useRef<HTMLDivElement>(null);
   const syncSectionRef = useRef<HTMLDivElement>(null);
+  const pageTopRef = useRef<HTMLDivElement>(null);
 
   const mcpConfig = mcpSetup?.server
     ? JSON.stringify({ mcpServers: { paperweight: mcpSetup.server } }, null, 2)
@@ -118,10 +119,14 @@ export default function Settings() {
       scrollToLicense?: boolean;
       scrollToAccounts?: boolean;
       scrollToSync?: boolean;
+      scrollToTop?: boolean;
     } | null;
-    if (!state?.openServerSettings && !state?.scrollToLicense && !state?.scrollToAccounts && !state?.scrollToSync) return;
+    if (!state?.openServerSettings && !state?.scrollToLicense && !state?.scrollToAccounts && !state?.scrollToSync && !state?.scrollToTop) return;
     if (state.openServerSettings) {
       setShowServerSettings(true);
+    }
+    if (state.scrollToTop) {
+      pageTopRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
     }
     if (state.scrollToSync) {
       syncSectionRef.current?.scrollIntoView({ behavior: "auto", block: "start" });
@@ -267,7 +272,7 @@ export default function Settings() {
   const needsLicense = !license.active && accounts.length >= 1;
 
   return (
-    <div className="space-y-6 max-w-xl">
+    <div ref={pageTopRef} className="space-y-6 max-w-xl">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Settings</h1>
         <div className="flex items-center gap-1">

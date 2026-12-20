@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { SyncStatus } from "@shared/types";
-import { formatRunningSyncStatus, isOAuthTokenError } from "./syncStatus";
+import { formatRunningSyncStatus, offersReconnect, reconnectNavigationState } from "./syncStatus";
 
 function formatMonthYear(ts: number): string {
   return new Date(ts).toLocaleDateString("en-US", { month: "short", year: "numeric" });
@@ -44,8 +44,7 @@ export default function SyncStatusBar() {
     window.api.startSync();
   };
 
-  const showReconnect = isOAuthTokenError(status.error) ||
-    status.error === "Authentication failed. Check your username and password.";
+  const showReconnect = offersReconnect(status.error);
   const analyzingMessages =
     status.running && status.message === "Analyzing messages";
 
@@ -102,7 +101,7 @@ export default function SyncStatusBar() {
             ? "btn-primary"
             : "btn-ghost"
         }`}
-        onClick={showReconnect ? () => navigate("/settings", { state: { scrollToSync: true } }) : handleSync}
+        onClick={showReconnect ? () => navigate("/settings", { state: reconnectNavigationState(status.error) }) : handleSync}
         disabled={status.running}
       >
         {status.running

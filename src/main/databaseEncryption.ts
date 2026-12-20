@@ -4,7 +4,7 @@ import { randomBytes, createHash, hkdfSync, createCipheriv, createDecipheriv } f
 import { existsSync, readFileSync, readdirSync, writeFileSync, unlinkSync, renameSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { getElectron } from "./electronRuntime";
-import { readSecureFile } from "./secureStorage";
+import { readSecureFile, secureStorageWorks } from "./secureStorage";
 import { DATA_UNLOCK_ERROR, STORAGE_UNAVAILABLE_ERROR } from "../shared/secureStorage";
 
 export const DATABASE_KEY_FILE = "database-key.enc";
@@ -102,14 +102,7 @@ function isPlaintext(path: string) {
 // MCP only unlocks; desktop owns first setup and the one-time conversion.
 export async function initializeDatabaseEncryption(directory: string, migrate = true): Promise<void> {
   const { safeStorage } = getElectron();
-  try {
-    if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error();
-    const probe = randomBytes(16).toString("hex");
-    const protectedProbe = await safeStorage.encryptStringAsync(probe);
-    if ((await safeStorage.decryptStringAsync(protectedProbe)).result !== probe) throw new Error();
-  } catch {
-    throw new Error(STORAGE_UNAVAILABLE_ERROR);
-  }
+  if (!await secureStorageWorks()) throw new Error(STORAGE_UNAVAILABLE_ERROR);
 
   const databases = personalDatabases(directory);
   const keyPath = join(directory, DATABASE_KEY_FILE);

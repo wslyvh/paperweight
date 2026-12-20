@@ -104,6 +104,8 @@ import {
   startAllSyncs,
   stopAllSyncs,
 } from "./sync-manager";
+import { UnreadableSecureFileError } from "./secureStorage";
+import { CREDENTIALS_UNAVAILABLE_ERROR } from "@shared/secureStorage";
 
 function finishSync(worker: MockWorkerInstance): void {
   worker.emit("message", {
@@ -158,6 +160,13 @@ describe("Refresh analysis scheduling", () => {
     finish({ providerType: "gmail" });
     await pending;
     expect(mockWorkerInstances).toHaveLength(0);
+  });
+
+  it("asks to reconnect instead of blaming storage when saved credentials are unreadable", async () => {
+    mockLoadCredentials.mockRejectedValueOnce(new UnreadableSecureFileError());
+    await startAllSyncs();
+    expect(mockWorkerInstances).toHaveLength(0);
+    expect(getSyncStatus().error).toBe(CREDENTIALS_UNAVAILABLE_ERROR);
   });
 
   it("acknowledges refreshed tokens only after encrypted persistence for that worker's mailbox", async () => {

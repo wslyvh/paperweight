@@ -13,7 +13,7 @@ const mockStorage = vi.hoisted(() => ({
   }),
 }));
 vi.mock("electron", () => ({ safeStorage: mockStorage }));
-import { readSecureFile, writeSecureFile, removeLegacyPlaintextFile } from "./secureStorage";
+import { readSecureFile, writeSecureFile, removeLegacyPlaintextFile, SecureStorageError, UnreadableSecureFileError } from "./secureStorage";
 
 let directory: string;
 let file: string;
@@ -61,7 +61,32 @@ it("reports persistence failure instead of treating encryption alone as success"
 it("does not mistake unavailable storage for a missing credential", async () => {
   writeFileSync(file, "encrypted");
   mockStorage.isAsyncEncryptionAvailable.mockResolvedValueOnce(false);
-  await expect(readSecureFile(file)).rejects.toThrow(STORAGE_READ_ERROR);
+  const error = await readSecureFile(file).catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(SecureStorageError);
+  expect(error).not.toBeInstanceOf(UnreadableSecureFileError);
+});
+
+// Example: a file written by an earlier app version with a key the OS no longer provides.
+it("reports a file the working storage cannot decrypt as unreadable, and keeps it", async () => {
+  writeFileSync(file, "ciphertext from another key");
+  await expect(readSecureFile(file)).rejects.toBeInstanceOf(UnreadableSecureFileError);
+  expect(readFileSync(file, "utf8")).toBe("ciphertext from another key");
+});
+
+it("reads the file when its first decrypt fails only briefly", async () => {
+  writeFileSync(file, 'test-cipher:{"token":"synthetic"}');
+  mockStorage.decryptStringAsync.mockRejectedValueOnce(new Error("synthetic brief failure"));
+  await expect(readSecureFile(file)).resolves.toEqual({ token: "synthetic" });
+});
+
+it("blames storage, not the file, when storage also fails a test round trip", async () => {
+  writeFileSync(file, 'test-cipher:{"token":"synthetic"}');
+  mockStorage.decryptStringAsync
+    .mockRejectedValueOnce(new Error("synthetic keyring failure"))
+    .mockRejectedValueOnce(new Error("synthetic keyring failure"));
+  const error = await readSecureFile(file).catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(SecureStorageError);
+  expect(error).not.toBeInstanceOf(UnreadableSecureFileError);
 });
 
 it("re-encrypts when Electron requests key rotation", async () => {

@@ -1,4 +1,5 @@
 import type { SyncStatus } from "@shared/types";
+import { CREDENTIALS_UNAVAILABLE_ERROR } from "@shared/secureStorage";
 
 function formatSyncPeriod(start: number, end: number): string {
   const startDate = new Date(start);
@@ -44,4 +45,16 @@ export function isOAuthTokenError(error?: string): boolean {
       error.includes("Failed to refresh access token") ||
       error.includes("Authorization expired. Reconnect your account"))
   );
+}
+
+/** Sync errors that only a new sign-in can fix. */
+export function offersReconnect(error?: string): boolean {
+  return isOAuthTokenError(error)
+    || error === "Authentication failed. Check your username and password."
+    || error === CREDENTIALS_UNAVAILABLE_ERROR;
+}
+
+/** Where Settings shows Reconnect: the top banner for unavailable credentials, else the Sync section. */
+export function reconnectNavigationState(error?: string): { scrollToTop: true } | { scrollToSync: true } {
+  return error === CREDENTIALS_UNAVAILABLE_ERROR ? { scrollToTop: true } : { scrollToSync: true };
 }
