@@ -21,6 +21,8 @@ import {
 } from "./services/analysis";
 import log, { syncLog } from "./utils/log";
 import type { SyncStatus } from "@shared/types";
+import { UnreadableSecureFileError } from "./secureStorage";
+import { CREDENTIALS_UNAVAILABLE_ERROR } from "@shared/secureStorage";
 
 type WorkerMode = "sync" | "profile-analysis";
 
@@ -358,7 +360,10 @@ async function startSync(email: string) {
     }
   } catch (error) {
     if (pendingStarts.get(email) === request) {
-      broadcastStatus(email, { ...idleStatus(), error: error instanceof Error ? error.message : "Could not read stored credentials" });
+      const message = error instanceof UnreadableSecureFileError
+        ? CREDENTIALS_UNAVAILABLE_ERROR
+        : error instanceof Error ? error.message : "Could not read stored credentials";
+      broadcastStatus(email, { ...idleStatus(), error: message });
     }
   } finally {
     if (pendingStarts.get(email) === request) pendingStarts.delete(email);

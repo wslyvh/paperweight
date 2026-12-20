@@ -1,7 +1,10 @@
 import {
   formatRunningSyncStatus,
   isOAuthTokenError,
+  offersReconnect,
+  reconnectNavigationState,
 } from "./syncStatus";
+import { CREDENTIALS_UNAVAILABLE_ERROR, STORAGE_READ_ERROR } from "@shared/secureStorage";
 
 describe("SyncStatusBar progress", () => {
   const startedAt = Date.UTC(2026, 0, 1, 12);
@@ -72,5 +75,27 @@ describe("SyncStatusBar OAuth recovery", () => {
 
   it("does not offer OAuth reconnect for unrelated sync errors", () => {
     expect(isOAuthTokenError("Could not reach the mail server.")).toBe(false);
+  });
+});
+
+describe("SyncStatusBar action", () => {
+  it.each([
+    [CREDENTIALS_UNAVAILABLE_ERROR, true],
+    ["Authorization expired. Reconnect your account to continue syncing.", true],
+    ["Authentication failed. Check your username and password.", true],
+    [STORAGE_READ_ERROR, false],
+    ["Could not reach the mail server.", false],
+    [undefined, false],
+  ])("offers Reconnect for %s: %s", (error, expected) => {
+    expect(offersReconnect(error)).toBe(expected);
+  });
+
+  // Settings shows Reconnect for unavailable credentials only in its top banner.
+  it.each([
+    [CREDENTIALS_UNAVAILABLE_ERROR, { scrollToTop: true }],
+    ["Authorization expired. Reconnect your account to continue syncing.", { scrollToSync: true }],
+    ["Authentication failed. Check your username and password.", { scrollToSync: true }],
+  ])("opens Settings where Reconnect is shown for %s", (error, expected) => {
+    expect(reconnectNavigationState(error)).toEqual(expected);
   });
 });

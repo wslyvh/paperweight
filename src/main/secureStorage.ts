@@ -1,6 +1,7 @@
 import { STORAGE_READ_ERROR, STORAGE_SAVE_ERROR } from "../shared/secureStorage";
 import { getElectron } from "./electronRuntime";
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 
 // Upgrade cleanup only: never use these plaintext values as credentials.
 export function removeLegacyPlaintextFile(path: string, kind: "credentials" | "license") {
@@ -44,14 +45,49 @@ export async function writeSecureFile(path: string, value: unknown) {
   }
 }
 
+/** Storage works, but this file can't be decrypted, e.g. it was saved with a key the OS no longer provides. */
+export class UnreadableSecureFileError extends SecureStorageError {
+  constructor() {
+    super("read");
+    this.name = "UnreadableSecureFileError";
+  }
+}
+
+/** Whether OS secure storage can complete an encrypt/decrypt round trip right now. */
+export async function secureStorageWorks(): Promise<boolean> {
+  try {
+    const { safeStorage } = getElectron();
+    if (!await safeStorage.isAsyncEncryptionAvailable()) return false;
+    const probe = randomBytes(16).toString("hex");
+    const { result } = await safeStorage.decryptStringAsync(await safeStorage.encryptStringAsync(probe));
+    return result === probe;
+  } catch {
+    return false;
+  }
+}
+
+async function decryptJson<T>(data: Buffer): Promise<{ value: T; shouldReEncrypt: boolean }> {
+  const { safeStorage } = getElectron();
+  const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(data);
+  return { value: JSON.parse(result) as T, shouldReEncrypt };
+}
+
 export async function readSecureFile<T>(path: string): Promise<T | undefined> {
   if (!existsSync(path)) return undefined;
   try {
     const { safeStorage } = getElectron();
     if (!await safeStorage.isAsyncEncryptionAvailable()) throw new SecureStorageError("read");
     const data = readFileSync(path);
-    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(data);
-    const value = JSON.parse(result) as T;
+    let decrypted: { value: T; shouldReEncrypt: boolean };
+    try {
+      decrypted = await decryptJson<T>(data);
+    } catch {
+      // Only working storage proves that the file itself is the problem.
+      if (!await secureStorageWorks()) throw new SecureStorageError("read");
+      // Storage works now: a second attempt rules out a brief failure.
+      decrypted = await decryptJson<T>(data).catch(() => { throw new UnreadableSecureFileError(); });
+    }
+    const { value, shouldReEncrypt } = decrypted;
     if (shouldReEncrypt) {
       const encrypted = await encrypt(value);
       // A delete or newer save may have completed while encryption was pending.
@@ -61,7 +97,8 @@ export async function readSecureFile<T>(path: string): Promise<T | undefined> {
       }
     }
     return value;
-  } catch {
+  } catch (error) {
+    if (error instanceof UnreadableSecureFileError) throw error;
     throw new SecureStorageError("read");
   }
 }

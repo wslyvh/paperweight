@@ -99,6 +99,9 @@ import {
   insertActionLog,
 } from "./messages";
 import { updateVendorFlags, updateVendorStats } from "./vendors";
+import { hasCredentials } from "../credentials";
+import { SecureStorageError, UnreadableSecureFileError } from "../secureStorage";
+import { CREDENTIALS_UNAVAILABLE_ERROR, STORAGE_READ_ERROR } from "@shared/secureStorage";
 
 describe("account authentication", () => {
   beforeEach(() => {
@@ -354,6 +357,41 @@ describe("Free account creation and cleanup", () => {
     await expect(trashVendorMessages(1)).rejects.toThrow("Pro required");
     expect(mockGetProvider).not.toHaveBeenCalled();
     expect(deleteVendorMessages).not.toHaveBeenCalled();
+  });
+});
+
+describe("account info when saved credentials cannot be read", () => {
+  let db: Database.Database;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db = new Database(":memory:");
+    db.exec("CREATE TABLE messages(id TEXT)");
+    vi.mocked(getDb).mockReturnValue(db);
+    vi.mocked(getSyncState).mockReturnValue({ last_sync_at: 123 } as ReturnType<typeof getSyncState>);
+    vi.mocked(hasCredentials).mockReturnValue(true);
+    mockGetActiveEmail.mockReturnValue("person@example.com");
+    mockListAccounts.mockReturnValue([{ email: "person@example.com", providerType: "gmail" }]);
+  });
+  afterEach(() => {
+    db.close();
+    vi.mocked(getDb).mockReset();
+  });
+
+  it("asks to reconnect when the credential file is unreadable but storage works", async () => {
+    mockLoadCredentials.mockRejectedValue(new UnreadableSecureFileError());
+    expect(await getAccountInfo()).toMatchObject({
+      providerType: "gmail",
+      credentialsMissing: true,
+      storageError: CREDENTIALS_UNAVAILABLE_ERROR,
+    });
+  });
+
+  it("keeps reporting unavailable storage, so Retry stays the action", async () => {
+    mockLoadCredentials.mockRejectedValue(new SecureStorageError("read"));
+    expect(await getAccountInfo()).toMatchObject({
+      credentialsMissing: false,
+      storageError: STORAGE_READ_ERROR,
+    });
   });
 });
 
