@@ -1,0 +1,141 @@
+name: Test Windows installer signing
+
+on:
+  push:
+    branches: [test/signpath-windows]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      TEST_PUBLISHER: "Test certificate for 'Paperweight [OSS]'"
+      TEST_THUMBPRINT: 32ad26b3828608db6a69fe70c0dea10a51b90af8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install build dependencies
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --global yarn@1.22.22
+          yarn install --frozen-lockfile
+          yarn --cwd analysis install --frozen-lockfile
+          yarn install-electron
+
+      - name: Collect the application and uninstaller for signing
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = node -p "require('./package.json').version"
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable version' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          yarn build
+          New-Item -ItemType Directory unsigned
+          @'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          module.exports = async ({ path: file }) => {
+            const name = path.basename(file);
+            const target = name.endsWith(".__uninstaller.exe") ? "Uninstall Paperweight.exe" : name;
+            if (target !== "Paperweight.exe" && target !== "Uninstall Paperweight.exe") return;
+            if (process.env.REPACK === "true") {
+              fs.copyFileSync(path.join("signed", target), file);
+            } else {
+              fs.copyFileSync(file, path.join("unsigned", target));
+            }
+          };
+          '@ | Set-Content smoke-sign.cjs
+          node -e "const p = require('./package.json'); p.build.win.signtoolOptions = { sign: './smoke-sign.cjs', signingHashAlgorithms: ['sha256'], publisherName: process.env.TEST_PUBLISHER }; require('fs').writeFileSync('package.json', JSON.stringify(p));"
+          yarn electron-builder --win --publish never
+
+      - name: Upload unsigned app
+        id: app
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-app
+          path: unsigned/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Test-sign app
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: e2df81e6-c302-4e5d-a057-87dc9e24fe28
+          project-slug: paperweight
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: windows-app
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Verify the test certificate and package the signed binaries
+        run: |
+          $cert = (Get-AuthenticodeSignature -LiteralPath 'signed/Paperweight.exe').SignerCertificate
+          if (!$cert -or $cert.Thumbprint -ne $env:TEST_THUMBPRINT) { throw 'Unexpected signer' }
+          $publicKey = Join-Path $env:RUNNER_TEMP 'test.cer'
+          Export-Certificate -Cert $cert -FilePath $publicKey
+          Import-Certificate -FilePath $publicKey -CertStoreLocation Cert:\LocalMachine\Root
+          foreach ($file in 'signed/Paperweight.exe', 'signed/Uninstall Paperweight.exe') {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:TEST_THUMBPRINT) {
+              throw "Invalid signature on $file"
+            }
+          }
+          $env:REPACK = 'true'
+          yarn electron-builder --win --publish never
+
+      - name: Upload unsigned installer
+        id: installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-installer
+          path: dist/Paperweight-${{ env.VERSION }}.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Test-sign installer
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: e2df81e6-c302-4e5d-a057-87dc9e24fe28
+          project-slug: paperweight
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Verify the signed installer and installed binaries
+        run: |
+          $installer = Resolve-Path "signed-installer/Paperweight-$env:VERSION.exe"
+          $installed = Join-Path $env:RUNNER_TEMP 'Paperweight smoke'
+          function Assert-TestSignature([string]$file) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:TEST_THUMBPRINT) {
+              throw "Invalid signature on $file"
+            }
+            Write-Host "Verified $file"
+          }
+          Assert-TestSignature $installer
+          $result = Start-Process -FilePath $installer -ArgumentList "/S /D=$installed" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'Installation failed' }
+          Assert-TestSignature (Join-Path $installed 'Paperweight.exe')
+          $uninstaller = Join-Path $installed 'Uninstall Paperweight.exe'
+          Assert-TestSignature $uninstaller
+          $result = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0 -or (Test-Path $uninstaller)) { throw 'Uninstall failed' }
