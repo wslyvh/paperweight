@@ -1705,5 +1705,35 @@
     ],
     "suggested-transport-medium": "email",
     "quality": "verified"
+  },
+  {
+    "slug": "trivago-deals",
+    "relevant-countries": [
+      "all"
+    ],
+    "categories": [
+      "shopping"
+    ],
+    "name": "trivago DEALS Ltd",
+    "address": "Privacy Team\nSderot Harishonim 23\nRishon Lezion 7559916\nIsrael",
+    "email": "contactus@trivago.deals",
+    "web": "https://www.trivago.deals",
+    "sources": [
+      "https://www.trivago.deals/privacy-policy",
+      "https://www.trivago.deals/terms-and-conditions",
+      "https://www.trivago.deals/faq"
+    ],
+    "required-elements": [
+      {
+        "desc": "Name",
+        "type": "name"
+      },
+      {
+        "desc": "Email",
+        "type": "email"
+      }
+    ],
+    "suggested-transport-medium": "email",
+    "quality": "verified"
   }
 ]
