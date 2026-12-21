@@ -1,6 +1,6 @@
 import { milestoneFor, score } from "./scoring";
 import type { Unwrapped } from "@shared/ipc";
-export const link = "paperweight.email";
+export const link = "paperweight.email/unwrapped";
 export const privacy = "Generated 100% locally on your device.";
 function band(n: number, digits = 1) {
   if (n === 0) return "0";

@@ -178,7 +178,7 @@ it("keeps public hashtags and private drafts separate", () => {
       ["X", "Bluesky"].includes(target),
     );
     const destination = target === "Telegram" ? url.searchParams.get("url") : text.split("\n").at(-1);
-    expect(destination).toBe("https://paperweight.email");
+    expect(destination).toBe("https://paperweight.email/unwrapped");
   }
 });
 
