@@ -75,7 +75,10 @@ it("shares one rounded identity without personal findings", () => {
     emails: "100,000+",
     accounts: "1,800+",
     activity: [50, 0, 100],
-    badges: ["Time Traveller", "Inbox Heavyweight", "1337"],
+    facts: [
+      ["☎️", "You survived the", "dial-up era"],
+      ["📬", "", "840+ mailing lists", "discovered"],
+    ],
   });
   expect(JSON.stringify(card)).not.toMatch(
     /PRIVATE CO|privateStory|47611|95221|142832|142,832|1847|birthday|breach|843/i,
@@ -85,11 +88,47 @@ it("separates the cleanup milestone from the character quote", () => {
   const card = identityCard({ ...sample, relics: 0, cleaned: 20845 }, [142832]);
   expect(card).toMatchObject({
     name: "Eraser",
-    fact: "Deleted over 20k emails",
+    metric: "20k+",
+    label: "Deleted",
     quip: "Hasta la vista, data.",
     activity: [100],
   });
 });
+it("shows a rounded footprint and clutter before any cleanup", () => {
+  const d = { ...sample, first: 2004, relics: 0, lists: 540 };
+  const facts = identityCard(d, [], score(d), { breached: 37, phones: 24, singles: 347 }).facts;
+  expect(facts).toEqual([
+    ["📺", "Your oldest email predates", "YouTube"],
+    ["🔓", "", "30+ companies", "have been breached"],
+    ["📬", "", "540+ mailing lists", "discovered"],
+  ]);
+});
+
+it("uses matched phones and unsubscribes instead of repeating Eraser deletions", () => {
+  const d = { ...sample, relics: 0, cleaned: 20845, unsub: 121 };
+  expect(identityCard(d, [], score(d), { phones: 24 }).facts.slice(1)).toEqual([
+    ["📱", "", "20+ companies", "had your phone number"],
+    ["✂️", "Left", "120+ mailing lists"],
+  ]);
+});
+
+it("skips duplicates and empty slots for a new newsletter profile", () => {
+  const d = { ...sample, first: 2026, emails: 300, accounts: 0, lists: 20, relics: 0 };
+  expect(identityCard(d, [300], score(d), { singles: 32 }).facts).toEqual([
+    ["👻", "", "30+ companies", "emailed you only once"],
+  ]);
+});
+
+it("uses companies instead of repeating a single year's total without inventing facts", () => {
+  const d = { ...sample, first: 2026, emails: 400, yearMail: 400, companies: 38, accounts: 5, lists: 0, relics: 0 };
+  expect(identityCard(d, [400], undefined, { breached: 9, phones: 8 })).toMatchObject({
+    label: "Companies", metric: "30+", facts: [],
+  });
+  expect(identityCard({ ...d, first: 2025 }, [100, 300])).toMatchObject({
+    label: "Emails/year", metric: "200+",
+  });
+});
+
 it("keeps public hashtags and private drafts separate", () => {
   const urls = drafts("Digital Archaeologist");
   expect(Object.keys(urls)).toEqual([
@@ -110,4 +149,16 @@ it("keeps public hashtags and private drafts separate", () => {
       "https://paperweight.email/unwrapped",
     );
   }
+});
+
+it("awards one Before milestone and counts only decades with mail", () => {
+  const profile = { ...sample, first: 2004, accounts: 20, emails: 9000, relics: 0 };
+  const counts = Array(23).fill(0);
+  counts[0] = counts[22] = 4500;
+  expect(score(profile, counts).badges).toEqual(["Before YouTube"]);
+  counts[0] = counts[10] = 2250;
+  expect(score(profile, counts).badges).toEqual([
+    "Before YouTube",
+    "Three Decades Online",
+  ]);
 });

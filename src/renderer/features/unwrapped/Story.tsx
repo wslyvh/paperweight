@@ -5,11 +5,18 @@ import type { Unwrapped } from "@shared/ipc";
 import logo from "../../../../website/public/icon.png";
 
 import { useEffect, useRef, useState } from "react";
-import { identityCard } from "./cards";
-import { score } from "./scoring";
+import { identityCard, privacy } from "./cards";
+import { birthdayEra, score } from "./scoring";
 
 import { Share } from "./Share";
 import "./story.css";
+const memories: Record<string, string> = {
+  "Feed Your Neopet": "When did you last feed your Neopet?",
+  "Myspace Top 8": "Who made your Myspace Top 8?",
+  "Foursquare: Almost Mayor": "Did you ever make mayor on Foursquare?",
+  "Hyves: Krabbels": "Remember krabbels on Hyves?",
+  "ICQ: Uh-oh!": "Can you still hear ICQ’s “Uh-oh!”?",
+};
 const fmt = (n: number) => n.toLocaleString("en-US");
 export default function UnwrappedDialog({
   email,
@@ -103,7 +110,7 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
   const {
     birthday,
     years,
-    firsts,
+    firsts: milestonesByYear,
     longest,
     singles,
     comeback,
@@ -111,7 +118,16 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     breaches,
     details,
   } = privateStory;
-  const identity = score(summary);
+  const history = Array.from(
+    { length: 2027 - d.first },
+    (_, i) =>
+      years.find((x) => x.year === d.first + i) ?? {
+        year: d.first + i,
+        count: 0,
+      },
+  );
+  const counts = history.map((x) => x.count);
+  const identity = score(summary, counts);
   const [outfit, wear] = useState(outfits[0]);
   const shopping = identity.name === "Shopaholic";
   const image = shopping ? outfit.image : mascot(identity.name);
@@ -198,6 +214,11 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
       )}
     </div>
   );
+  const firsts = milestonesByYear.filter((row, i, all) =>
+    all.findIndex((other) => other.name === row.name) === i,
+  );
+  const memory = privateStory.memories.map((key) => memories[key]).find(Boolean);
+  const era = birthdayEra(d.first);
   const answer = answers["Time capsule"];
   const massGuess = answers.Paperweight;
   const yearGuess = answers["Busiest year"];
@@ -219,14 +240,6 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
       `${fmt(singles)} ${singles === 1 ? "company" : "companies"} emailed you once. That was it.`,
     ],
   ].filter((pair): pair is string[] => !!pair);
-  const history = Array.from(
-    { length: 2027 - d.first },
-    (_, i) =>
-      years.find((x) => x.year === d.first + i) ?? {
-        year: d.first + i,
-        count: 0,
-      },
-  );
   const quiet = history
     .slice(1, -1)
     .reduce<(typeof history)[number] | undefined>(
@@ -245,6 +258,7 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
             <br />
             <em>unwrapped</em>
           </h1>
+          <p>{privacy}</p>
         </>
       ),
       art: art(),
@@ -289,7 +303,9 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
                     ? "w00t! "
                     : "Nailed it! "
                   : `You guessed ${answer}. `}
-              Your oldest surviving email.
+              <strong>{era.title}</strong>
+              <br />
+              {era.joke}
             </p>
             {experience}
           </>
@@ -298,7 +314,7 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     },
     {
       id: "Internet firsts",
-      hidden: firsts.length < 2,
+      hidden: firsts.length < 2 && !(firsts.length && memory),
       accent: "var(--color-info)",
       title: "",
       body: (
@@ -306,6 +322,7 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
           <h1>
             Your internet <em>firsts</em>
           </h1>
+          {memory && <p>{memory}</p>}
           <svg
             aria-hidden="true"
             viewBox="0 0 270 110"
@@ -536,6 +553,7 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     },
     {
       id: "Known breaches",
+      title: "Your data travelled more than you did this year.",
       accent: "var(--color-secondary)",
       hidden: !breaches?.count,
       body: breaches && (
@@ -675,7 +693,14 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     {
       id: "Share",
       accent: "var(--color-primary)",
-      body: <Share image={image} card={identityCard(summary, history.map(x => x.count), identity)} />,
+      body: (
+        <Share
+          image={image}
+          card={identityCard(summary, counts, identity, {
+            breached: breaches?.count, phones, singles, promotions: top?.count,
+          })}
+        />
+      ),
     },
   ].filter((s) => !s.hidden);
   const main = useRef<HTMLElement>(null);

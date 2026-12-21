@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Download, Mail } from "lucide-react";
-import { drafts, link, type identityCard } from "./cards";
+import { drafts, link, privacy, type identityCard } from "./cards";
+
+const closing = "Keep the memories. Delete the clutter.";
 
 type Card = ReturnType<typeof identityCard>;
 const icons: Record<string, string> = {
@@ -24,7 +26,8 @@ async function draw(canvas: HTMLCanvasElement, card: Card, image: string) {
   const ctx = canvas.getContext("2d")!,
     green = "#9fe88d",
     ink = "#e1edf1",
-    soft = "#b2ccd6";
+    soft = "#b2ccd6",
+    muted = "#9eb4c2";
   const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
   bg.addColorStop(0, "#1a1f27");
   bg.addColorStop(1, "#303949");
@@ -54,79 +57,78 @@ async function draw(canvas: HTMLCanvasElement, card: Card, image: string) {
     ctx.font = `${size}px ${mono ? "UWmono" : "UW"}`;
     ctx.fillText(s, x, y, width);
   }
-  const { accent, activity, badges } = card;
-  text("Paperweight Unwrapped", 92, 42);
-  text("2026", 92, 36, green, 928, 90, true);
+  const { accent, activity, facts } = card;
+  ctx.textAlign = "left";
+  text("Paperweight Unwrapped", 92, 39);
+  text("2026", 92, 34, green, 928, 90, true);
   for (let i = 0; i < 7; i++) {
     ctx.fillStyle = i < card.rank ? green : green + "33";
     ctx.fillRect(64 + i * 23, 179, 18, 14);
   }
-  text(`LVL ${card.rank} · ${card.level.toUpperCase()}`, 235, 28, green, 64, 560, true);
+  text(`LVL ${card.rank} · ${card.level.toUpperCase()}`, 235, 26, green, 64, 560, true);
   const title = "The " + card.name;
   const split = title.lastIndexOf(" ");
   if (title.length > 14) {
-    text(title.slice(0, split), 322, 74, accent, 64, 566);
-    text(title.slice(split + 1), 401, 74, accent, 64, 566);
+    text(title.slice(0, split), 322, 70, accent, 64, 566);
+    text(title.slice(split + 1), 401, 70, accent, 64, 566);
   } else {
-    text(title, 362, title.length > 10 ? 78 : 106, accent, 64, 566);
+    text(title, 362, title.length > 10 ? 74 : 100, accent, 64, 566);
   }
   const quote = `“${card.quip}”`;
   const sentence = quote.indexOf(". ");
   const cut = sentence > 0 ? sentence + 1 : quote.length > 33 ? quote.lastIndexOf(" ", Math.ceil(quote.length / 2) + 2) : -1;
   if (cut > 0) {
     const y = title.length > 14 ? 464 : 434;
-    text(quote.slice(0, cut), y, 38, ink, 64, 564);
-    text(quote.slice(cut + 1), y + 46, 38, ink, 64, 564);
+    text(quote.slice(0, cut), y, 36, soft, 64, 564);
+    text(quote.slice(cut + 1), y + 46, 36, soft, 64, 564);
   } else {
-    text(quote, title.length > 14 ? 473 : 438, 42, ink, 64, 564);
+    text(quote, title.length > 14 ? 473 : 438, 38, soft, 64, 564);
   }
   ctx.textAlign = "center";
-  const step = Math.min(140, 952 / activity.length);
-  const width = step * 0.7;
-  ctx.fillStyle = accent;
-  activity.forEach((value, i) => {
-    if (!value) return;
-    const x = 540 + (i - (activity.length - 1) / 2) * step;
-    const h = Math.max(5, value * 1.68);
-    ctx.beginPath();
-    ctx.roundRect(x - width / 2, 730 - h, width, h, 5);
-    ctx.fill();
-  });
-  const span = (activity.length - 1) * step / 2;
-  if (activity.length > 1) {
-    text(String(2027 - activity.length), 777, 28, soft, 540 - Math.min(440, span), 90, true);
-    text("2026", 777, 28, soft, 540 + Math.min(440, span), 90, true);
+  const singleYear = activity.length === 1;
+  let statsY = facts.length ? 650 : 705;
+  if (!singleYear) {
+    const step = Math.min(140, 952 / activity.length);
+    const width = step * 0.7;
+    ctx.fillStyle = accent;
+    activity.forEach((value, i) => {
+      if (!value) return;
+      const x = 540 + (i - (activity.length - 1) / 2) * step;
+      const h = Math.max(5, value * 1.68);
+      ctx.beginPath();
+      ctx.roundRect(x - width / 2, 730 - h, width, h, 5);
+      ctx.fill();
+    });
+    const span = (activity.length - 1) * step / 2;
+    text(String(2027 - activity.length), 774, 26, muted, 540 - Math.min(440, span), 90, true);
+    text("2026", 774, 26, muted, 540 + Math.min(440, span), 90, true);
+    text("INBOX ACTIVITY", span < 200 ? 818 : 774, 26, muted, 540, 800, true);
+    statsY = (span < 200 ? 891 : 859) + (facts.length ? 0 : 65);
   }
-  const label = activity.length === 1 ? "INBOX ACTIVITY · 2026" : "INBOX ACTIVITY";
-  text(label, span < 200 ? 818 : 777, 28, soft, 540, 800, true);
-  const y = (span < 200 ? 906 : 878) + (badges.length ? 0 : 25);
-  [card.emails, card.weight, card.accounts].forEach((value, i) => {
-    const x = 210 + 330 * i;
-    text(value, y, 58, ink, x, 300);
-    text(["EMAILS", "ON PAPER", "ACCOUNTS"][i], y + 47, 29, soft, x, 300, true);
+  [card.emails, card.weight, card.accounts, card.metric].forEach((value, i) => {
+    const x = singleYear ? 296 + 488 * (i % 2) : 174 + 244 * i;
+    const y = statsY + (singleYear && i >= 2 ? 170 : 0);
+    const size = singleYear ? 64 : value.length > 7 ? 42 : 46;
+    text(value, y, size, i === 3 ? accent : ink, x, singleYear ? 436 : 226);
+    const label = ["Emails", "On paper", "Accounts", card.label][i];
+    text(label.toUpperCase(), y + 42, 24, muted, x, 224, true);
   });
-  text(card.fact, badges.length ? 1038 : 1080, 47, accent, 540);
-  const pills = badges.map(b => `🏆 ${b}`);
-  ctx.font = "28px UW";
-  const widths = pills.map(p => ctx.measureText(p).width + 44);
-  const total = widths.reduce((sum, w) => sum + w + 16, -16);
   ctx.save();
-  ctx.translate(540, 1140);
-  ctx.scale(Math.min(1, 960 / Math.max(1, total)), 1);
-  let x = -total / 2;
-  pills.forEach((pill, i) => {
-    const w = widths[i];
-    ctx.beginPath();
-    ctx.roundRect(x, -37, w, 74, 37);
-    ctx.fillStyle = "#303a49";
-    ctx.strokeStyle = "#627183";
-    ctx.fill();
-    ctx.stroke();
-    text(pill, 9, 28, ink, x + w / 2);
-    x += w + 16;
+  facts.forEach(([icon, lead, detail, tail], i) => {
+    const baseline = 1038 + (i - (facts.length - 1) / 2) * 56;
+    ctx.textAlign = "center";
+    text(icon, baseline - 2, 31, ink, 82);
+    ctx.textAlign = "left";
+    const prefix = lead ? `${lead} ` : "";
+    text(prefix, baseline, 35, soft, 118);
+    const x = 118 + ctx.measureText(prefix).width;
+    text(detail, baseline, 35, accent, x);
+    if (tail) text(` ${tail}`, baseline, 35, soft, x + ctx.measureText(detail).width);
   });
   ctx.restore();
-  text(link, 1295, 30, soft, 540);
+  text(closing, 1196, 40, ink, 540);
+  text(link, 1250, 32, soft, 540);
+  text(privacy, 1293, 24, muted, 540);
 }
 export function Share({ card, image }: { card: Card; image: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -189,9 +191,11 @@ export function Share({ card, image }: { card: Card; image: string }) {
           card.emails + " emails",
           card.weight + " on paper",
           card.accounts + " accounts",
-          card.fact,
-          ...card.badges,
+          `${card.metric} ${card.label}`,
+          ...card.facts.map(([, ...parts]) => parts.filter(Boolean).join(" ")),
+          closing,
           link,
+          privacy,
         ]
           .filter(Boolean)
           .join(" · ")}

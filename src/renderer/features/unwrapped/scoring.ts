@@ -8,7 +8,34 @@ const levels = [
   "Internet Elder",
   "Internet OG",
 ];
-export function score(d: Omit<Unwrapped, "privateStory">) {
+const eras: [number, string, string][] = [
+  [2004, "The Dial-up Era", "Please disconnect. Someone needs to use the phone."],
+  [2009, "The Profile Song Era", "Your entire personality was an HTML template."],
+  [2014, "The Social Web", "Everything needed a like button."],
+  [2020, "There’s an App for That", "You could order anything. Including another subscription."],
+  [2023, "Terminally Online", "You’re on mute."],
+  [2027, "The AI Era", "Have you tried asking ChatGPT?"],
+];
+export function birthdayEra(year: number) {
+  const [, title, joke] = eras.find(([end]) => year < end)!;
+  return { title, joke };
+}
+
+const milestones = [
+  [2000, "Y2K Survivor"],
+  [2004, "Before Gmail"],
+  [2005, "Before YouTube"],
+  [2007, "Before the iPhone"],
+  [2009, "Before Bitcoin"],
+  [2010, "Before Instagram"],
+  [2016, "Before TikTok"],
+  [2022, "Before ChatGPT"],
+] as const;
+export function milestoneFor(first: number) {
+  return milestones.find(([year]) => first < year)?.[1];
+}
+
+export function score(d: Omit<Unwrapped, "privateStory">, counts: number[] = []) {
   const { first, emails, accounts, lists, cleaned, relics } = d;
   const rank =
     1 +
@@ -74,6 +101,10 @@ export function score(d: Omit<Unwrapped, "privateStory">) {
     ];
   }
   const [name, quip, reason] = identity();
+  const decades = new Set<number>();
+  counts.forEach((count, i) => {
+    if (count > 0) decades.add(Math.floor((first + i) / 10));
+  });
   const badges = [
     cleaned >= 10000
       ? "The Great Purge"
@@ -82,26 +113,15 @@ export function score(d: Omit<Unwrapped, "privateStory">) {
         : null,
     d.unsub >= 100 ? "Unsubscribe Champion" : null,
     relics >= 2 ? "Time Traveller" : null,
-    kg >= 500 ? "Inbox Heavyweight" : emails >= 100000 ? "Six Figures" : null,
-    accounts >= 1337
-      ? "1337"
-      : accounts >= 1000
-        ? "Four Digit Club"
-        : lists >= 1000
-          ? "The Infinite Scroll"
-          : null,
+    kg >= 500 ? "Inbox Heavyweight" : null,
+    accounts >= 1337 ? "1337" : null,
     d.yearMail >= 10000 ? "Terminally Online" : null,
-    first < 2000
-      ? "Y2K Survivor"
-      : first < 2004
-        ? "Before Gmail"
-        : first < 2007
-          ? "Before the iPhone"
-          : first < 2010
-            ? "Before Instagram"
-            : first < 2025 && annual < 200
-              ? "Touches Grass"
-              : null,
+    milestoneFor(first),
+    first === 2026 ? "Still Loading…" : null,
+    first <= 2001 ? "Internet Fossil" : null,
+    first < 2004 ? "Dial-up Survivor" : null,
+    decades.size >= 3 ? "Three Decades Online" : null,
+    first >= 2010 && first < 2025 && annual < 200 ? "Touches Grass" : null,
   ]
     .filter((s): s is string => !!s)
     .slice(0, 3);
