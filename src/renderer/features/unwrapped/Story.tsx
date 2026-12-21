@@ -2,119 +2,105 @@ import { mascot, outfits } from "./mascot";
 import { PII_LABELS } from "@shared/pii-query";
 import { ArrowRight, ArrowLeft, Trophy, RotateCcw } from "lucide-react";
 import type { Unwrapped } from "@shared/ipc";
-import logo from "../../../../website/public/icon.png";
 
 import { useEffect, useRef, useState } from "react";
 import { identityCard, privacy } from "./cards";
-import { birthdayEra, score } from "./scoring";
+import { birthdayEra, milestoneFor, score } from "./scoring";
 
 import { Share } from "./Share";
-import "./story.css";
-const memories: Record<string, string> = {
-  "Feed Your Neopet": "When did you last feed your Neopet?",
-  "Myspace Top 8": "Who made your Myspace Top 8?",
-  "Foursquare: Almost Mayor": "Did you ever make mayor on Foursquare?",
-  "Hyves: Krabbels": "Remember krabbels on Hyves?",
-  "ICQ: Uh-oh!": "Can you still hear ICQ’s “Uh-oh!”?",
+
+const visibleRelics = 10;
+const memoryPrompts: Record<string, string> = {
+  Neopets: "When did you last feed your Neopet?",
+  Myspace: "Who made your Myspace Top 8?",
+  Foursquare: "Did you ever make mayor on Foursquare?",
+  Hyves: "Remember krabbels on Hyves?",
+  ICQ: "Can you still hear ICQ’s “Uh-oh!”?",
+  Skype: "Remember the Skype ringtone?",
+  "Last.fm": "Still scrobbling?",
+  GeoCities: "Is your homepage still under construction?",
 };
+
+function relationshipName(name: string) {
+  return name.replace(/^.*@/, "").replace(/,? LLC$/, "");
+}
+
 const fmt = (n: number) => n.toLocaleString("en-US");
-export default function UnwrappedDialog({
-  email,
-  close,
-}: {
-  email: string;
-  close: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [result, setResult] = useState<
-    Awaited<ReturnType<typeof window.api.getUnwrapped>> | "error"
-  >();
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    let active = true,
-      finished = false;
-    async function load() {
-      setResult(undefined);
-      try {
-        const value = await window.api.getUnwrapped(email);
-        if (active) {
-          finished = !!value && typeof value === "object";
-          setResult(value);
-        }
-      } catch {
-        if (active) setResult("error");
-      }
-    }
-    const unsub = window.api.onSyncProgress((status) => {
-      if (finished) return;
-      if (status.running) setResult("syncing");
-      else void load();
-    });
-    void load();
-    return () => {
-      active = false;
-      unsub();
-      el.close();
-    };
-  }, [email]);
-  const ready = result && typeof result === "object";
-  const waiting = result === "syncing";
+const compact = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 0,
+});
+const month = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+
+interface ActivityProps {
+  counts: number[];
+  labels: string[];
+}
+
+function Activity({ counts, labels }: ActivityProps) {
+  const max = Math.max(...counts);
+  const descriptions = counts.map((n, i) => `${labels[i]}: ${fmt(n)}`);
   return (
-    <dialog
-      ref={dialog}
-      className="unwrap"
-      data-theme="dim"
-      aria-label="Paperweight Unwrapped"
-      onCancel={close}
-    >
-      {ready ? (
-        <Story data={result} close={close} />
-      ) : (
-        <section className="uw-wait" role="status">
-          <button className="uw-close" onClick={close}>
-            Close
-          </button>
-          <img src={logo} alt="" />
-          <small>Paperweight Unwrapped 2026</small>
-          <h1>
-            {waiting
-              ? "Syncing your inbox…"
-              : result === null
-                ? "No mail to unwrap"
-                : result === "error"
-                  ? "Couldn’t open your inbox"
-                  : "Unwrapping your inbox…"}
-          </h1>
-          <p>
-            {waiting
-              ? "You can close this while Paperweight finishes syncing and analyzing your mail."
-              : result === undefined
-                ? null
-                : "Select Refresh or Reconnect in Paperweight, then try again."}
-          </p>
-          {(waiting || result === undefined) && (
-            <progress className="progress progress-primary w-56" />
-          )}
-        </section>
-      )}
-    </dialog>
+    <>
+      <div className="uw-years" role="img" aria-label={descriptions.join(", ")}>
+        {counts.map((n, i) => (
+          <i
+            key={labels[i]}
+            title={descriptions[i]}
+            style={{
+              height: n ? `${Math.max(1, (100 * n) / max)}%` : "0%",
+              opacity: n === max ? 1 : 0.4,
+            }}
+          />
+        ))}
+      </div>
+      <div className="uw-axis">
+        <span>{labels[0]}</span>
+        <span>{labels[labels.length - 1]}</span>
+      </div>
+    </>
   );
 }
-function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
-  const [step, go] = useState(0),
-    [answers, guess] = useState<Record<string, number | null>>({});
-  const [rotation, rotate] = useState(() => Math.floor(Math.random() * 3));
 
+interface TotalsProps {
+  companies: number;
+  accounts: number;
+  lists: number;
+  incidents?: number;
+  annual?: boolean;
+}
+
+function Totals({ companies, accounts, lists, incidents, annual }: TotalsProps) {
+  return (
+    <div className="uw-ledger uw-values">
+      <div>{annual ? "New companies" : "Companies"}<strong>{fmt(companies)}</strong></div>
+      <div>{annual ? "New accounts" : "Accounts"}<strong>{fmt(accounts)}</strong></div>
+      <div>{annual ? "New mailing lists" : "Mailing lists"}<strong>{fmt(lists)}</strong></div>
+      {incidents !== undefined && (
+        <div>Known breaches<strong>{fmt(incidents)}</strong></div>
+      )}
+    </div>
+  );
+}
+
+interface StoryProps {
+  data: Unwrapped;
+  close: () => void;
+}
+
+export default function Story({ data: d, close }: StoryProps) {
+  const [step, go] = useState(0);
   const { privateStory, ...summary } = d;
   const {
     birthday,
     years,
     firsts: milestonesByYear,
+    memories,
     longest,
     singles,
     comeback,
     top,
+    recap,
     breaches,
     details,
   } = privateStory;
@@ -127,119 +113,60 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
       },
   );
   const counts = history.map((x) => x.count);
-  const identity = score(summary, counts);
+  const monthlyActivity = d.yearMail > 0 && (
+    <Activity
+      counts={recap.months}
+      labels={recap.months.map((_, i) => month.format(Date.UTC(2026, i)))}
+    />
+  );
+  const identity = score(summary);
   const [outfit, wear] = useState(outfits[0]);
   const shopping = identity.name === "Shopaholic";
   const image = shopping ? outfit.image : mascot(identity.name);
-  const { name, reason, badges: milestones, rank, level, kg } = identity;
-  const phones =
-    details.find((row) => row.type === "phone")?.matchedPhones ?? 0;
+  const { name, quip, level, kg } = identity;
+  const phoneRow = details.find((row) => row.type === "phone");
+  const phones = phoneRow?.matchedPhones ?? 0;
   const [peak, runner] = [...years].sort((a, b) => b.count - a.count);
-  const record =
-    peak?.year === 2026 &&
-    d.first < 2025 &&
-    runner &&
-    peak.count > runner.count;
-  const badges = [
-    ...(record ? ["Personal Best"] : []),
-    ...milestones,
-    ...privateStory.memories,
-  ].slice(0, 4);
-  const experience = (
-    <b className="uw-level">
-      <span aria-hidden="true">
-        {Array.from({ length: 7 }, (_, i) => (
-          <i key={i} style={{ opacity: i < rank ? 1 : 0.2 }} />
-        ))}
-      </span>
-      LVL {rank} · {level}
-    </b>
-  );
+  const milestone = milestoneFor(d.first);
+  const [showAllRelics, setShowAllRelics] = useState(false);
   const mass = kg < 1 ? Math.round(kg * 1000) : Math.round(kg),
     unit = kg < 1 ? "g" : "kg";
   const volume = fmt(mass) + " " + unit;
-  function choices(scene: string, ns: number[], suffix = "") {
-    const shift = (rotation + Number(scene === "Paperweight")) % ns.length;
-    return (
-      <div className="uw-options">
-        {ns
-          .slice(shift)
-          .concat(ns.slice(0, shift))
-          .map((n) => (
-            <button key={n} onClick={() => guess({ ...answers, [scene]: n })}>
-              {suffix ? fmt(n) : n}
-              {suffix}
-            </button>
-          ))}
-      </div>
-    );
-  }
-  const stats = (rows: [string, number][]) => (
-    <div className="uw-stats">
-      {rows.map(([k, n]) => (
-        <div key={k}>
-          <strong>{fmt(n)}</strong>
-          {k}
-        </div>
-      ))}
-    </div>
-  );
-  const cleanup: [string, number][] = [];
-  if (d.unsub) cleanup.push(["lists unsubscribed", d.unsub]);
-  if (d.cleaned) cleanup.push(["emails cleaned up", d.cleaned]);
-  const height = Math.min(46, 8 + Math.sqrt(kg) * 1.25);
-  const activeYear = d.first === 2026 ? "This year" : `${d.first} – 2026`;
-  const art = (paper = false, portrait = false) => (
-    <div className={"uw-art " + (paper ? "stack" : "")} aria-hidden>
+  const art = (portrait = false) => (
+    <div className="uw-art" aria-hidden>
       <i />
       <i />
       <i />
       <div
         className="uw-stone"
-        style={
-          portrait
-            ? { backgroundImage: `url(${image})`, inset: "2%" }
-            : undefined
-        }
+        style={portrait ? { backgroundImage: `url(${image})`, inset: "2%" } : undefined}
       />
-      {paper && (
-        <div className="uw-pages">
-          {Array.from({ length: 22 }, (_, j) => (
-            <div
-              key={j}
-              style={{ transform: `rotate(${(((j * 7) % 11) - 5) * 0.4}deg)` }}
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
   const firsts = milestonesByYear.filter((row, i, all) =>
     all.findIndex((other) => other.name === row.name) === i,
   );
-  const memory = privateStory.memories.map((key) => memories[key]).find(Boolean);
+  const memory = memories.slice(0, 3).map((service) => memoryPrompts[service]).find(Boolean)
+    ?? (memories.length ? `Remember ${memories[0]}?` : undefined);
   const era = birthdayEra(d.first);
-  const answer = answers["Time capsule"];
-  const massGuess = answers.Paperweight;
-  const yearGuess = answers["Busiest year"];
   const links = [
-    longest && [
-      "Never gonna give you up",
-      `${longest.name} emailed you in ${longest.year} and again in 2026.`,
-    ],
-    top && [
-      "Most persistent",
-      `${top.name} sent ${fmt(top.count)} promotions.`,
-    ],
-    comeback && [
-      "The comeback",
-      `${comeback.name} returned after ${comeback.gap} years of silence.`,
-    ],
-    singles > 0 && [
-      singles === 1 ? "One-night stand" : "One-night stands",
-      `${fmt(singles)} ${singles === 1 ? "company" : "companies"} emailed you once. That was it.`,
-    ],
-  ].filter((pair): pair is string[] => !!pair);
+    longest && {
+      label: "Never gonna give you up",
+      text: <>{relationshipName(longest.name)} · Together since <em>{longest.year}</em></>,
+    },
+    top && {
+      label: "The stalker",
+      text: <>{relationshipName(top.name)} sent <em>{fmt(top.count)}</em> promotions.</>,
+    },
+    comeback && {
+      label: "The comeback",
+      text: <>{relationshipName(comeback.name)} returned after <em>{comeback.gap} years</em>.</>,
+    },
+    singles > 0 ? {
+      label: singles === 1 ? "One-night stand" : "One-night stands",
+      text: <><em>{fmt(singles)}</em> {singles === 1 ? "company" : "companies"} emailed you only once.</>,
+    } : null,
+  ].filter((link) => link !== null);
   const quiet = history
     .slice(1, -1)
     .reduce<(typeof history)[number] | undefined>(
@@ -264,53 +191,108 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
       art: art(),
     },
     {
-      id: "Time capsule",
+      id: "Your digital footprint",
+      accent: "var(--color-accent)",
+      body: (
+        <>
+          <h1>
+            <em>{fmt(d.emails)}</em><br />
+            {d.emails === 1 ? "email" : "emails"} since {d.first}
+          </h1>
+          <p>That’s {volume} of paper at one sheet per email.</p>
+        </>
+      ),
+      art: (
+        <div className="uw-history">
+          {d.first === 2026 && monthlyActivity}
+          <Totals
+            companies={d.companies}
+            accounts={d.accounts}
+            lists={d.lists}
+            incidents={privateStory.incidents}
+          />
+        </div>
+      ),
+    },
+    {
+      id: "Busiest year",
+      title: "Your digital footprint",
+      hidden: years.length < 2 || peak.count === runner?.count,
+      accent: "var(--color-accent)",
+      body: (
+        <h1>
+          <em>{peak.year}</em> was your busiest year
+        </h1>
+      ),
+      art: (
+        <div className="uw-history">
+          <Activity counts={counts} labels={history.map((x) => String(x.year))} />
+          <div className="uw-ledger uw-values">
+            <div>
+              Busiest · {peak.year}
+              <strong>{fmt(peak.count)}</strong>
+            </div>
+            {quiet && (
+              <div>
+                Quietest · {quiet.year}
+                <strong>{fmt(quiet.count)}</strong>
+              </div>
+            )}
+            <div>Annual average<strong>{fmt(identity.average)}</strong></div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "2026 in numbers",
+      hidden: d.first === 2026,
+      title: "Your digital footprint",
+      accent: "var(--color-accent)",
+      body: (
+        <h1>
+          <em>{fmt(d.yearMail)}</em><br />
+          {d.yearMail === 1 ? "email" : "emails"} in 2026
+        </h1>
+      ),
+      art: (
+        <div className="uw-history">
+          {monthlyActivity}
+          <Totals
+            annual
+            companies={recap.companies}
+            accounts={recap.accounts}
+            lists={recap.lists}
+            incidents={recap.incidents}
+          />
+        </div>
+      ),
+    },
+    {
+      id: "Your internet birthday",
       accent: "var(--color-info)",
-      quiz: d.first < 2026,
-      title:
-        d.first < 2026 && answer === undefined
-          ? "Time capsule"
-          : "Your internet birthday",
-      body:
-        d.first < 2026 && answer === undefined ? (
-          <>
-            <h1>
-              How far back does your <em>inbox go?</em>
-            </h1>
-            {choices("Time capsule", [
-              d.first,
-              Math.min(2026, d.first + 3),
-              d.first - 4,
-            ])}
-          </>
-        ) : (
-          <>
-            <h1>
-              <em>
-                {new Date(birthday).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                  timeZone: "UTC",
-                })}
-              </em>
-            </h1>
-            <p>
-              {answer == null
-                ? ""
-                : answer === d.first
-                  ? d.relics
-                    ? "w00t! "
-                    : "Nailed it! "
-                  : `You guessed ${answer}. `}
-              <strong>{era.title}</strong>
-              <br />
-              {era.joke}
-            </p>
-            {experience}
-          </>
-        ),
-      art: art(),
+      body: (
+        <>
+          <h1>
+            <em>
+              {new Date(birthday).toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "long",
+                timeZone: "UTC",
+              })}
+            </em>
+            <br />{d.first}
+          </h1>
+          {milestone && (
+            <p>Your inbox predates {milestone}.</p>
+          )}
+        </>
+      ),
+      art: (
+        <div className="uw-era">
+          <h2>{era.title}</h2>
+          <p>{era.joke}</p>
+        </div>
+      ),
     },
     {
       id: "Internet firsts",
@@ -323,34 +305,6 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
             Your internet <em>firsts</em>
           </h1>
           {memory && <p>{memory}</p>}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 270 110"
-            fill="none"
-            className="uw-plane"
-          >
-            <path
-              d="M3 95C60 121 150 56 105 49C61 42 100 130 201 46"
-              stroke="currentColor"
-              strokeDasharray="5 7"
-              strokeWidth="2"
-              strokeLinecap="round"
-              opacity=".6"
-            />
-            <g stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-              <path
-                d="M182 34L259 6L230 74L214 49L182 34Z"
-                fill="currentColor"
-                fillOpacity=".15"
-              />
-              <path
-                d="M214 49L259 6L203 44L201 62L218 55"
-                fill="currentColor"
-                fillOpacity=".25"
-              />
-              <path d="M201 62L214 49" />
-            </g>
-          </svg>
         </>
       ),
       art: (
@@ -368,167 +322,6 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
       ),
     },
     {
-      id: "Busiest year",
-      hidden: years.length < 3 || peak?.count === runner?.count,
-      accent: "var(--color-accent)",
-      quiz: true,
-      body:
-        yearGuess === undefined ? (
-          <>
-            <h1>
-              Which year was your <em>busiest?</em>
-            </h1>
-            {choices("Busiest year", [
-              peak.year,
-              ...years
-                .filter((x) => x.year !== peak.year)
-                .slice(-2)
-                .map((x) => x.year),
-            ])}
-          </>
-        ) : (
-          <>
-            <h1>
-              <em>{peak.year}</em>
-              <br />
-              {fmt(peak.count)} emails
-            </h1>
-            <p>
-              {yearGuess === null
-                ? ""
-                : yearGuess === peak.year
-                  ? "Spot on! "
-                  : `You guessed ${yearGuess}. `}
-              {record
-                ? `A new record, up ${Math.round((peak.count / runner.count - 1) * 100)}% on ${runner.year}.`
-                : `What happened in ${peak.year}?`}
-            </p>
-          </>
-        ),
-      art:
-        yearGuess === undefined ? (
-          art()
-        ) : (
-          <div className="uw-history">
-            <div
-              className="uw-years"
-              role="img"
-              aria-label={history
-                .map((x) => `${x.year}: ${x.count}`)
-                .join(", ")}
-            >
-              {history.map((x) => (
-                <i
-                  key={x.year}
-                  title={`${x.year}: ${fmt(x.count)}`}
-                  style={{
-                    height: x.count
-                      ? `${Math.max(1, (100 * x.count) / peak.count)}%`
-                      : "0%",
-                    opacity: x === peak ? 1 : 0.35,
-                  }}
-                />
-              ))}
-            </div>
-            <div className="uw-axis">
-              <span>{d.first}</span>
-              <span>2026</span>
-            </div>
-            <div className="uw-ledger">
-              {history.length >= 4 && quiet && quiet.count < peak.count && (
-                <div>
-                  Quietest full year · {quiet.year}
-                  <strong>{fmt(quiet.count)}</strong>
-                </div>
-              )}
-              <div>
-                Annual average
-                <strong>{fmt(identity.average)}</strong>
-              </div>
-              {peak.year !== 2026 && (
-                <div>
-                  In 2026<strong>{fmt(d.yearMail)}</strong>
-                </div>
-              )}
-            </div>
-          </div>
-        ),
-    },
-    {
-      id: "Paper trail",
-      title: "Your digital footprint",
-      accent: "var(--color-info)",
-      body: (
-        <>
-          <h1>
-            Quite the <em>paper trail</em>
-          </h1>
-          {stats([
-            ["emails", d.emails],
-            ["companies", d.companies],
-            ["accounts", d.accounts],
-            ["mailing lists", d.lists],
-          ])}
-          {d.first < 2026 && <p>{fmt(d.yearMail)} emails in 2026.</p>}
-        </>
-      ),
-      art: (
-        <div className="dots">
-          <strong>{activeYear}</strong>
-          <div>
-            {Array.from({ length: Math.min(d.companies, 144) }, (_, i) => (
-              <i key={i} style={{ animationDelay: i * 5 + "ms" }} />
-            ))}
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "Paperweight",
-      accent: "var(--color-primary)",
-      quiz: true,
-      title: massGuess === undefined ? "Take a guess" : "Your internet weight",
-      body:
-        massGuess === undefined ? (
-          <>
-            <h1>
-              Chat, how heavy is <em>my inbox?</em>
-            </h1>
-            <p>One sheet per email.</p>
-            {choices(
-              "Paperweight",
-              [
-                mass < 2 ? 3 : Math.max(1, Math.floor(mass / 4)),
-                mass < 2 ? 2 : Math.round(mass * 3),
-                mass,
-              ],
-              " " + unit,
-            )}
-          </>
-        ) : (
-          <>
-            <h1 className="uw-big">
-              <em>{volume}</em>
-            </h1>
-            <h2>
-              {kg > 100
-                ? "We’re going to need a bigger paperweight."
-                : kg < 1
-                  ? "A light read."
-                  : "That’s a lot of paperwork."}
-            </h2>
-            <p>
-              {massGuess === null
-                ? ""
-                : massGuess === mass
-                  ? "Spot on!"
-                  : `You guessed ${fmt(massGuess)} ${unit}.`}{" "}
-            </p>
-          </>
-        ),
-      art: art(massGuess !== undefined),
-    },
-    {
       id: "Relationships",
       title: "",
       hidden: !links.length,
@@ -540,11 +333,11 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
       ),
       art: (
         <div className="uw-ledger">
-          {links.map(([label, body]) => (
+          {links.map(({ label, text }) => (
             <div key={label}>
               <span>
                 <small>{label}</small>
-                {body}
+                {text}
               </span>
             </div>
           ))}
@@ -553,78 +346,77 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     },
     {
       id: "Known breaches",
-      title: "Your data travelled more than you did this year.",
       accent: "var(--color-secondary)",
       hidden: !breaches?.count,
       body: breaches && (
         <>
           <h1>
-            <em>
-              {breaches.count} {breaches.count === 1 ? "company" : "companies"}
-            </em>{" "}
-            in breach records
+            <em>{fmt(breaches.count)} {breaches.count === 1 ? "company" : "companies"}</em>{" "}
+            {breaches.count === 1 ? "was" : "were"} breached
           </h1>
-          <p>These companies have emailed you.</p>
+          <p>Your data travelled more than you did this year.</p>
         </>
       ),
-      art: (
-        <div className="uw-ledger">
-          <small>From Have I Been Pwned</small>
-          {breaches?.examples.map(({ year, name }, i) => (
-            <div key={i}>
-              <strong>{year}</strong>
-              {name}
+      art: breaches && (
+        <div className="uw-ledger uw-values">
+          <div>
+            <span><small>First breach</small>{breaches.first.name}</span>
+            <strong>{breaches.first.year}</strong>
+          </div>
+          {(privateStory.incidents ?? 0) > 1 && (
+            <div>
+              <span><small>Most recent</small>{breaches.latest.name}</span>
+              <strong>{breaches.latest.year}</strong>
             </div>
-          ))}
+          )}
+          <div>
+            <span><small>Biggest breach</small>{breaches.biggest.name}</span>
+            <strong title={`${fmt(breaches.biggest.accounts)} accounts`}>
+              {compact.format(breaches.biggest.accounts)}
+            </strong>
+          </div>
+          {breaches.critical && (
+            <div><span><small>Most critical</small>{breaches.critical}</span></div>
+          )}
+          <cite>Source · Have I Been Pwned</cite>
         </div>
       ),
     },
     {
       id: "Personal data",
-      title: `${details.length} ${details.length === 1 ? "data type" : "data types"}`,
       accent: "var(--color-primary)",
       hidden: !details.length,
-      body: (
+      body: phones ? (
         <>
-          {phones ? (
-            <>
-              <h1>
-                Call me, <em>maybe?</em>
-              </h1>
-              <p>
-                Your phone number appeared in emails from {phones}{" "}
-                {phones === 1 ? "company" : "companies"}.
-              </p>
-            </>
-          ) : (
-            <>
-              <h1>
-                <em>Personal data</em> in your inbox
-              </h1>
-              <p>How many companies included these details in their emails?</p>
-            </>
-          )}
+          <h1>Call me, <em>maybe?</em></h1>
+          <p>
+            Your number appeared in emails from {fmt(phones)} {phones === 1 ? "company" : "companies"}.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1>Your data <em>gets around.</em></h1>
+          {phoneRow && <p>Call me, maybe?</p>}
         </>
       ),
       art: (
-        <div className="uw-ledger">
+        <div className="uw-ledger uw-values">
+          <small>Companies</small>
           {details.map(({ type, companies: total, matchedPhones }) => {
             const companies = matchedPhones || total;
             return (
               <div
                 key={type}
-                className={
-                  matchedPhones ? "justify-between uw-phone" : "justify-between"
-                }
+                className={matchedPhones ? "uw-phone" : undefined}
               >
                 {matchedPhones
                   ? "Your phone number"
                   : type === "postal_code"
                     ? "Postal code"
-                    : PII_LABELS[type]}
-                <strong>
-                  {companies} {companies === 1 ? "company" : "companies"}
-                </strong>
+                    : type === "credit_card"
+                      ? "Payment card"
+                      : PII_LABELS[type]}
+                <strong>{fmt(companies)}</strong>
               </div>
             );
           })}
@@ -634,16 +426,15 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
     {
       id: "Cleanup",
       accent: "var(--color-primary)",
-      hidden: !cleanup.length,
-      body: (
-        <>
-          <h1>
-            Taking <em>it back</em>
-          </h1>
-          {stats(cleanup)}
-        </>
+      title: "Your digital cleanup",
+      hidden: !d.unsub && !d.cleaned,
+      body: <h1>Taking <em>it back</em></h1>,
+      art: (
+        <div className="uw-ledger uw-values">
+          {d.cleaned > 0 && <div>Emails deleted<strong>{fmt(d.cleaned)}</strong></div>}
+          {d.unsub > 0 && <div>Mailing lists left<strong>{fmt(d.unsub)}</strong></div>}
+        </div>
       ),
-      art: art(),
     },
     {
       id: "Personality",
@@ -654,21 +445,34 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
           <h1>
             The <em>{name}</em>
           </h1>
-          <p>{reason}</p>
-          {experience}
-          <div className="uw-badges">
-            {badges.map((b) => (
-              <span key={b}>
-                <Trophy size={17} />
-                {b}
-              </span>
-            ))}
-          </div>
+          <p>{quip}</p>
+          {name !== "Digital Archaeologist" && (
+            <div className="uw-collection">{identity.reason}</div>
+          )}
+          <div className="uw-generation"><Trophy size={17} />{level}</div>
+          {memories.length > 0 && (
+            <div className="uw-collection">
+              {fmt(memories.length)} internet {memories.length === 1 ? "relic" : "relics"} collected
+              <div className="uw-badges">
+                {memories.slice(0, showAllRelics ? memories.length : visibleRelics).map((service) => (
+                  <span key={service}>{service}</span>
+                ))}
+                {memories.length > visibleRelics && (
+                  <button
+                    aria-expanded={showAllRelics}
+                    onClick={() => setShowAllRelics(!showAllRelics)}
+                  >
+                    {showAllRelics ? "Show less" : `+${memories.length - visibleRelics} more`}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </>
       ),
       art: shopping ? (
         <div className="uw-wardrobe">
-          {art(false, true)}
+          {art(true)}
           <div
             className="uw-outfits"
             role="group"
@@ -687,17 +491,24 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
           </div>
         </div>
       ) : (
-        art(false, true)
+        art(true)
       ),
     },
     {
       id: "Share",
+      title: "Your Unwrapped card",
       accent: "var(--color-primary)",
       body: (
+        <>
+          <h1>Share your <em>personality</em></h1>
+          <p>Copy or download your card, then add it to your post.</p>
+        </>
+      ),
+      art: (
         <Share
           image={image}
           card={identityCard(summary, counts, identity, {
-            breached: breaches?.count, phones, singles, promotions: top?.count,
+            months: recap.months, breached: breaches?.count, phones, singles, promotions: top?.count,
           })}
         />
       ),
@@ -706,28 +517,14 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
     main.current?.focus();
-  }, [step, answers]);
+  }, [step]);
   const current = scenes[step];
   const { id: scene, accent } = current;
-  const asking = current.quiz && answers[scene] === undefined;
   function next() {
-    if (asking) {
-      guess({ ...answers, [scene]: null });
-      return;
-    }
-    if (scene === "Share") {
-      guess({});
-
-      rotate((rotation + 1) % 3);
-      go(0);
-    } else go(step + 1);
+    go(scene === "Share" ? 0 : step + 1);
   }
   return (
-    <section
-      style={
-        { "--tone": accent, "--stack": height + "%" } as React.CSSProperties
-      }
-    >
+    <section style={{ "--tone": accent } as React.CSSProperties}>
       <header>
         Paperweight <span>Unwrapped</span> <small>2026</small>
         <button className="uw-close" onClick={close}>
@@ -753,17 +550,11 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
         key={step}
         data-scene={scene}
       >
-        {scene === "Share" ? (
-          current.body
-        ) : (
-          <>
-            <article>
-              <small>{current.title ?? scene}</small>
-              {current.body}
-            </article>
-            {current.art}
-          </>
-        )}
+        <article>
+          {current.title !== "" && <small>{current.title ?? scene}</small>}
+          {current.body}
+        </article>
+        {current.art}
       </main>
       <footer>
         {step > 0 ? (
@@ -782,11 +573,9 @@ function Story({ data: d, close }: { data: Unwrapped; close: () => void }) {
             <>
               {!step
                 ? "Unwrap my inbox"
-                : asking
-                  ? "Skip question"
-                  : step === scenes.length - 2
-                    ? "See my card"
-                    : "Next"}{" "}
+                : step === scenes.length - 2
+                  ? "See my card"
+                  : "Next"}{" "}
               <ArrowRight size={19} />
             </>
           )}

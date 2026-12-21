@@ -22,20 +22,20 @@ export function birthdayEra(year: number) {
 }
 
 const milestones = [
-  [2000, "Y2K Survivor"],
-  [2004, "Before Gmail"],
-  [2005, "Before YouTube"],
-  [2007, "Before the iPhone"],
-  [2009, "Before Bitcoin"],
-  [2010, "Before Instagram"],
-  [2016, "Before TikTok"],
-  [2022, "Before ChatGPT"],
+  [2000, "Y2K"],
+  [2004, "Gmail"],
+  [2005, "YouTube"],
+  [2007, "the iPhone"],
+  [2009, "Bitcoin"],
+  [2010, "Instagram"],
+  [2016, "TikTok"],
+  [2022, "ChatGPT"],
 ] as const;
 export function milestoneFor(first: number) {
   return milestones.find(([year]) => first < year)?.[1];
 }
 
-export function score(d: Omit<Unwrapped, "privateStory">, counts: number[] = []) {
+export function score(d: Omit<Unwrapped, "privateStory">) {
   const { first, emails, accounts, lists, cleaned, relics } = d;
   const rank =
     1 +
@@ -48,11 +48,11 @@ export function score(d: Omit<Unwrapped, "privateStory">, counts: number[] = [])
   const fmt = (n: number) => n.toLocaleString("en-US");
   const pct = (n: number) => `${Math.round((100 * n) / emails)}%`;
   function identity() {
-    if (relics >= 5)
+    if (relics >= 4)
       return [
         "Digital Archaeologist",
         "You don’t delete emails. You preserve civilizations.",
-        `We found mail from ${relics} classic internet services.`,
+        `You unearthed ${relics} internet relics.`,
       ];
     if (cleaned * 10 > emails + cleaned)
       return [
@@ -101,38 +101,12 @@ export function score(d: Omit<Unwrapped, "privateStory">, counts: number[] = [])
     ];
   }
   const [name, quip, reason] = identity();
-  const decades = new Set<number>();
-  counts.forEach((count, i) => {
-    if (count > 0) decades.add(Math.floor((first + i) / 10));
-  });
-  const badges = [
-    cleaned >= 10000
-      ? "The Great Purge"
-      : cleaned >= 1000
-        ? "Spring Cleaning"
-        : null,
-    d.unsub >= 100 ? "Unsubscribe Champion" : null,
-    relics >= 2 ? "Time Traveller" : null,
-    kg >= 500 ? "Inbox Heavyweight" : null,
-    accounts >= 1337 ? "1337" : null,
-    d.yearMail >= 10000 ? "Terminally Online" : null,
-    milestoneFor(first),
-    first === 2026 ? "Still Loading…" : null,
-    first <= 2001 ? "Internet Fossil" : null,
-    first < 2004 ? "Dial-up Survivor" : null,
-    decades.size >= 3 ? "Three Decades Online" : null,
-    first >= 2010 && first < 2025 && annual < 200 ? "Touches Grass" : null,
-  ]
-    .filter((s): s is string => !!s)
-    .slice(0, 3);
   return {
-    rank,
     average,
     level: levels[rank - 1],
     kg,
     name,
     quip,
     reason,
-    badges,
   };
 }

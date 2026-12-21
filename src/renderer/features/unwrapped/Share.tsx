@@ -14,6 +14,7 @@ const icons: Record<string, string> = {
   WhatsApp:
     "M12 1a11 11 0 1 1-5.3 20.6L1 23l1.5-5.5A11 11 0 0 1 12 1Zm0 2a9 9 0 0 0-7.4 14l-.8 3.2 3.3-.8A9 9 0 1 0 12 3ZM8 6.8q1-.5 1.5.5l1 2.4-1.2 1.6q1.4 2.6 4 3.5l1.5-1.7 3 1.5q0 3-3.1 3-4-.7-7.5-5.8Q5 8.5 8 6.8Z",
 };
+
 async function draw(canvas: HTMLCanvasElement, card: Card, image: string) {
   const img = new Image();
   img.src = image;
@@ -23,114 +24,134 @@ async function draw(canvas: HTMLCanvasElement, card: Card, image: string) {
     document.fonts.load("26px UWmono"),
   ]);
   if (!canvas.isConnected) return;
-  const ctx = canvas.getContext("2d")!,
-    green = "#9fe88d",
-    ink = "#e1edf1",
-    soft = "#b2ccd6",
-    muted = "#9eb4c2";
+  const ctx = canvas.getContext("2d")!;
+  const { accent, activity, facts, monthly } = card;
+  ctx.textAlign = "left";
+  const ink = "#eef5f7";
+  const soft = "#bdd0db";
+  const muted = "#9eb4c2";
+  const green = "#a3e891";
   const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
   bg.addColorStop(0, "#1a1f27");
-  bg.addColorStop(1, "#303949");
+  bg.addColorStop(1, "#2c3543");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 1080, 1350);
-  ctx.fillStyle = "#bac7d224";
-  for (let x = 510; x < 1080; x += 22)
-    for (let y = 0; y < 540; y += 22) ctx.fillRect(x, y, 2, 2);
-  for (let r = 125; r < 340; r += 65) {
-    ctx.beginPath();
-    ctx.arc(815, 324, r, 0, Math.PI * 2);
-    ctx.strokeStyle = green + "50";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-  ctx.drawImage(img, 610, 119, 410, 410);
+
   function text(
-    s: string,
+    value: string,
+    x: number,
     y: number,
     size: number,
     color = ink,
-    x = 64,
-    width = 950,
+    width = 952,
     mono = false,
   ) {
+    const family = mono ? "UWmono" : "UW";
+    ctx.font = `${size}px ${family}`;
+    const measured = ctx.measureText(value).width;
+    if (measured > width) ctx.font = `${size * width / measured}px ${family}`;
     ctx.fillStyle = color;
-    ctx.font = `${size}px ${mono ? "UWmono" : "UW"}`;
-    ctx.fillText(s, x, y, width);
+    ctx.fillText(value, x, y);
+    return ctx.measureText(value).width;
   }
-  const { accent, activity, facts } = card;
-  ctx.textAlign = "left";
-  text("Paperweight Unwrapped", 92, 39);
-  text("2026", 92, 34, green, 928, 90, true);
-  for (let i = 0; i < 7; i++) {
-    ctx.fillStyle = i < card.rank ? green : green + "33";
-    ctx.fillRect(64 + i * 23, 179, 18, 14);
+
+  // Keep the orbit behind the mascot, clear of the headline and activity chart.
+  const orbit = ctx.createRadialGradient(813, 345, 70, 813, 345, 320);
+  orbit.addColorStop(0, accent + "32");
+  orbit.addColorStop(1, accent + "00");
+  ctx.fillStyle = orbit;
+  ctx.fillRect(0, 0, 1080, 680);
+  for (const [radius, angle] of [[145, 1], [190, -0.75], [235, 3.9]]) {
+    ctx.beginPath();
+    ctx.arc(813, 345, radius, 0, 2 * Math.PI);
+    ctx.strokeStyle = accent + "42";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(813 + radius * Math.cos(angle), 345 + radius * Math.sin(angle), 6, 0, 2 * Math.PI);
+    ctx.fillStyle = accent;
+    ctx.fill();
   }
-  text(`LVL ${card.rank} · ${card.level.toUpperCase()}`, 235, 26, green, 64, 560, true);
+  ctx.drawImage(img, 573, 105, 480, 480);
+
+  const brand = text("Paperweight ", 64, 82, 37);
+  text("Unwrapped", 64 + brand, 82, 37, green);
+  text("2026", 936, 82, 32, green, 80, true);
+
   const title = "The " + card.name;
   const split = title.lastIndexOf(" ");
-  if (title.length > 14) {
-    text(title.slice(0, split), 322, 70, accent, 64, 566);
-    text(title.slice(split + 1), 401, 70, accent, 64, 566);
-  } else {
-    text(title, 362, title.length > 10 ? 74 : 100, accent, 64, 566);
+  const lines = [title.slice(0, split), title.slice(split + 1)];
+  ctx.font = "96px UW";
+  const widest = Math.max(...lines.map(line => ctx.measureText(line).width));
+  const size = 96 * Math.min(1, 490 / widest);
+  text(card.level.toUpperCase(), 64, 202, 28, accent, 510, true);
+  text(lines[0], 64, 307, size);
+  text(lines[1], 64, 307 + size, size, accent);
+
+  ctx.font = "38px UW";
+  const quote: string[] = [];
+  for (const word of card.quip.split(" ")) {
+    const last = quote.length - 1;
+    const next = last < 0 ? word : `${quote[last]} ${word}`;
+    if (last < 0 || quote[last].endsWith(".") || ctx.measureText(next).width > 540) quote.push(word);
+    else quote[last] = next;
   }
-  const quote = `“${card.quip}”`;
-  const sentence = quote.indexOf(". ");
-  const cut = sentence > 0 ? sentence + 1 : quote.length > 33 ? quote.lastIndexOf(" ", Math.ceil(quote.length / 2) + 2) : -1;
-  if (cut > 0) {
-    const y = title.length > 14 ? 464 : 434;
-    text(quote.slice(0, cut), y, 36, soft, 64, 564);
-    text(quote.slice(cut + 1), y + 46, 36, soft, 64, 564);
-  } else {
-    text(quote, title.length > 14 ? 473 : 438, 38, soft, 64, 564);
-  }
+  quote.forEach((line, i) => text(line, 64, 467 + i * 47, 38, soft, 540));
+
   ctx.textAlign = "center";
-  const singleYear = activity.length === 1;
-  let statsY = facts.length ? 650 : 705;
-  if (!singleYear) {
-    const step = Math.min(140, 952 / activity.length);
-    const width = step * 0.7;
-    ctx.fillStyle = accent;
-    activity.forEach((value, i) => {
-      if (!value) return;
-      const x = 540 + (i - (activity.length - 1) / 2) * step;
-      const h = Math.max(5, value * 1.68);
-      ctx.beginPath();
-      ctx.roundRect(x - width / 2, 730 - h, width, h, 5);
-      ctx.fill();
-    });
-    const span = (activity.length - 1) * step / 2;
-    text(String(2027 - activity.length), 774, 26, muted, 540 - Math.min(440, span), 90, true);
-    text("2026", 774, 26, muted, 540 + Math.min(440, span), 90, true);
-    text("INBOX ACTIVITY", span < 200 ? 818 : 774, 26, muted, 540, 800, true);
-    statsY = (span < 200 ? 891 : 859) + (facts.length ? 0 : 65);
-  }
-  [card.emails, card.weight, card.accounts, card.metric].forEach((value, i) => {
-    const x = singleYear ? 296 + 488 * (i % 2) : 174 + 244 * i;
-    const y = statsY + (singleYear && i >= 2 ? 170 : 0);
-    const size = singleYear ? 64 : value.length > 7 ? 42 : 46;
-    text(value, y, size, i === 3 ? accent : ink, x, singleYear ? 436 : 226);
-    const label = ["Emails", "On paper", "Accounts", card.label][i];
-    text(label.toUpperCase(), y + 42, 24, muted, x, 224, true);
+  // Move the entire activity block down when there are fewer facts.
+  const baseline = 737 + (3 - facts.length) * 32;
+  const step = 952 / activity.length;
+  const width = Math.min(step * 0.72, 90);
+  const edge = Math.max(monthly ? 64 : 39, step / 2);
+  text(monthly ? "JAN 2026" : String(2027 - activity.length), 64 + edge, baseline - 99, 25, muted, 128, true);
+  text(monthly ? "DEC 2026" : "2026", 1016 - edge, baseline - 99, 25, muted, 128, true);
+  activity.forEach((value, i) => {
+    if (!value) return;
+    const x = 64 + (i + 0.5) * step;
+    const h = Math.max(5, value * 0.75);
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, baseline - h, width, h, [5, 5, 0, 0]);
+    ctx.fillStyle = value === 100 ? accent : accent + "63";
+    ctx.fill();
   });
-  ctx.save();
-  facts.forEach(([icon, lead, detail, tail], i) => {
-    const baseline = 1038 + (i - (facts.length - 1) / 2) * 56;
-    ctx.textAlign = "center";
-    text(icon, baseline - 2, 31, ink, 82);
-    ctx.textAlign = "left";
-    const prefix = lead ? `${lead} ` : "";
-    text(prefix, baseline, 35, soft, 118);
-    const x = 118 + ctx.measureText(prefix).width;
-    text(detail, baseline, 35, accent, x);
-    if (tail) text(` ${tail}`, baseline, 35, soft, x + ctx.measureText(detail).width);
+
+  const tint = ctx.createLinearGradient(0, baseline, 0, baseline + 155);
+  tint.addColorStop(0, accent + "18");
+  tint.addColorStop(1, accent + "00");
+  ctx.fillStyle = tint;
+  ctx.fillRect(64, baseline, 952, 155);
+  [card.emails, card.accounts, card.lists].forEach((value, i) => {
+    const x = 540 + (i - 1) * 317;
+    text(value, x, baseline + 71, 54, ink, 295);
+    text(["EMAILS", "ACCOUNTS", "MAILING LISTS"][i], x, baseline + 112, 25, soft, 294, true);
   });
-  ctx.restore();
-  text(closing, 1196, 40, ink, 540);
-  text(link, 1250, 32, soft, 540);
-  text(privacy, 1293, 24, muted, 540);
+
+  ctx.textAlign = "left";
+  facts.forEach(([lead, detail, tail], i) => {
+    const y = 1016 + (3 - facts.length) * 16 + (i - (facts.length - 1) / 2) * 55;
+    ctx.font = "37px UW";
+    const line = [lead, detail, tail].filter(Boolean).join(" ");
+    const left = 540 - ctx.measureText(line).width / 2;
+    const start = left + text(lead ? lead + " " : "", left, y, 37, soft);
+    const end = start + text(detail, start, y, 37, accent);
+    if (tail) text(" " + tail, end, y, 37, soft);
+  });
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ffffff28";
+  ctx.fillRect(64, 1128, 952, 2);
+  text(closing, 540, 1203, 43);
+  text(link, 540, 1258, 33, green, 952, true);
+  text(privacy, 540, 1306, 29, soft);
 }
-export function Share({ card, image }: { card: Card; image: string }) {
+
+interface ShareProps {
+  card: Card;
+  image: string;
+}
+
+export function Share({ card, image }: ShareProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false),
@@ -186,13 +207,12 @@ export function Share({ card, image }: { card: Card; image: string }) {
         aria-label={[
           "Paperweight Unwrapped 2026",
           card.name,
-          `Level ${card.rank}: ${card.level}`,
+          card.level,
           card.quip,
           card.emails + " emails",
-          card.weight + " on paper",
           card.accounts + " accounts",
-          `${card.metric} ${card.label}`,
-          ...card.facts.map(([, ...parts]) => parts.filter(Boolean).join(" ")),
+          card.lists + " mailing lists",
+          ...card.facts.map((parts) => parts.filter(Boolean).join(" ")),
           closing,
           link,
           privacy,

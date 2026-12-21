@@ -49,42 +49,49 @@ function accountFilter(onBreachListSql: string, before = "") {
          ) OR ${actionedStats})`;
 }
 
-export function getFootprintStats(d: Database.Database, end?: number) {
+export function getFootprintStats(d: Database.Database, end?: number, since?: number) {
   const before = end === undefined ? "" : "AND m.date <= @end";
-  const bounds = end === undefined ? [] : [{ end }];
+  const bounds = end === undefined && since === undefined ? [] : [{ end, since }];
+  // Count first evidence among the same vendors eligible for the lifetime totals.
+  const firstSeen = (condition: string, vendor: string) => since === undefined ? "0" :
+    `COUNT(CASE WHEN (SELECT MIN(m.date) FROM messages m
+       WHERE m.vendor_id = ${vendor}.id ${before} AND ${condition}) >= @since THEN 1 END)`;
   const onBreachListSql = !getBreachLookup(d) ? "0" : before ? "has_breach(vendors.root_domain, @end)" : ON_BREACH_LIST_SQL;
-  const uniqueVendors = (
-    d
-      .prepare(
-        `SELECT COUNT(*) as c FROM vendors
-         WHERE ${accountFilter(onBreachListSql, before)}`
-      )
-      .get(...PERSONAL_DOMAINS, ...bounds) as { c: number }
-  ).c;
-  const mailingListCount = (
-    d
-      .prepare(
-        `SELECT COUNT(*) as c FROM vendors v
-         WHERE v.has_marketing = 1
-         AND EXISTS (
-           SELECT 1 FROM messages m
-           WHERE m.vendor_id = v.id ${before}
-             AND ${actionableListMailSql("m")}
-             AND (m.status IS NULL OR m.status != 'unsubscribed')
-             AND NOT EXISTS (
-               SELECT 1 FROM whitelist w
-               WHERE (w.value LIKE '%@%' AND m.sender_email = w.value)
-                  OR (w.value NOT LIKE '%@%' AND (
-                        m.sender_email LIKE '%@' || w.value
-                     OR m.sender_email LIKE '%.' || w.value
-                  ))
-             )
-         )`
-      )
-      .get(...bounds) as { c: number }
-  ).c;
+  const accounts = d.prepare(
+      `SELECT COUNT(*) as c,
+          ${firstSeen(`m.type IN (${ACCOUNT_TYPES_SQL})`, "vendors")} AS recent
+       FROM vendors
+       WHERE ${accountFilter(onBreachListSql, before)}`
+    )
+    .get(...PERSONAL_DOMAINS, ...bounds) as { c: number; recent: number };
+  const lists = d.prepare(
+      `SELECT COUNT(*) as c,
+          ${firstSeen(actionableListMailSql("m"), "v")} AS recent
+       FROM vendors v
+       WHERE v.has_marketing = 1
+       AND EXISTS (
+         SELECT 1 FROM messages m
+         WHERE m.vendor_id = v.id ${before}
+           AND ${actionableListMailSql("m")}
+           AND (m.status IS NULL OR m.status != 'unsubscribed')
+           AND NOT EXISTS (
+             SELECT 1 FROM whitelist w
+             WHERE (w.value LIKE '%@%' AND m.sender_email = w.value)
+                OR (w.value NOT LIKE '%@%' AND (
+                      m.sender_email LIKE '%@' || w.value
+                   OR m.sender_email LIKE '%.' || w.value
+                ))
+           )
+       )`
+    )
+    .get(...bounds) as { c: number; recent: number };
 
-  return { uniqueVendors, mailingListCount };
+  return {
+    uniqueVendors: accounts.c,
+    mailingListCount: lists.c,
+    newAccounts: accounts.recent,
+    newLists: lists.recent,
+  };
 }
 
 export function getDashboardStats(d: Database.Database = getDb()): DashboardStats {

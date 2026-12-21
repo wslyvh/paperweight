@@ -270,7 +270,21 @@ export type { SyncStatus };
 
 export interface Unwrapped {
   privateStory: {
-    breaches: {count:number; examples: {name:string;year:number}[]} | null;
+    incidents?: number;
+    recap: {
+      companies: number;
+      accounts: number;
+      lists: number;
+      months: number[];
+      incidents?: number;
+    };
+    breaches: {
+      count: number;
+      first: { name: string; year: number };
+      latest: { name: string; year: number };
+      biggest: { name: string; accounts: number };
+      critical?: string;
+    } | null;
     details: {type:import('./types').PiiType;companies:number;matchedPhones:number}[];
     memories: string[];
     birthday: number;

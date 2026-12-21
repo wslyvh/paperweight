@@ -5,48 +5,89 @@ import type { Unwrapped } from "@shared/ipc";
 import { getDb } from "../db";
 import { getFootprintStats, getImpactStats } from "./stats";
 
-const nostalgia: Record<string, string> = {
-  "neopets.com": "Feed Your Neopet",
-  "icq.com": "ICQ: Uh-oh!",
-  "hyves.nl": "Hyves: Krabbels",
-  "myspace.com": "Myspace Top 8",
-  "deviantart.com": "DeviantArt Days",
-  "foursquare.com": "Foursquare: Almost Mayor",
-  "skype.com": "Skype: Can You Hear Me?",
-  "livejournal.com": "Dear LiveJournal",
-  "photobucket.com": "Photobucket Memories",
-  "geocities.com": "Under Construction",
-  "friendster.com": "Friendster Reunion",
-  "habbo.com": "Habbo Check-in",
-  "last.fm": "Still Scrobbling",
-  "flickr.com": "Flickr Flashback",
-  "digg.com": "Can You Digg It?",
-  "tumblr.com": "Reblogged on Tumblr",
-  "newgrounds.com": "Newgrounds Flashback",
-  "blogger.com": "Dear Blogger",
-  "runescape.com": "RuneScape Days",
-  "clubpenguin.com": "Club Penguin Reunion",
-  "miniclip.com": "Miniclip Break",
-  "secondlife.com": "Second Life",
-  "soundcloud.com": "SoundCloud Days",
-  "napster.com": "Napster: Trading MP3s",
-  "pandora.com": "Pandora Radio",
-  "grooveshark.com": "Grooveshark Radio",
-  "stumbleupon.com": "StumbleUpon Shuffle",
-  "delicious.com": "Delicious Bookmarks",
-  "yahoogroups.com": "Yahoo Groups",
-};
+// Display names only. The saved social classification decides eligibility.
+const socialNames = new Map([
+  ["linkedin.com", "LinkedIn"],
+  ["facebookmail.com", "Facebook"],
+  ["facebook.com", "Facebook"],
+  ["instagram.com", "Instagram"],
+  ["threads.net", "Threads"],
+  ["twitter.com", "Twitter"],
+  ["x.com", "X"],
+  ["redditmail.com", "Reddit"],
+  ["reddit.com", "Reddit"],
+  ["discord.com", "Discord"],
+  ["meetup.com", "Meetup"],
+  ["strava.com", "Strava"],
+  ["pinterest.com", "Pinterest"],
+  ["tiktok.com", "TikTok"],
+  ["snapchat.com", "Snapchat"],
+  ["nextdoor.com", "Nextdoor"],
+  ["nextdoor.nl", "Nextdoor"],
+  ["mastodon.social", "Mastodon"],
+  ["bsky.app", "Bluesky"],
+  ["youtube.com", "YouTube"],
+  ["twitch.tv", "Twitch"],
+  ["tumblr.com", "Tumblr"],
+  ["quora.com", "Quora"],
+  ["goodreads.com", "Goodreads"],
+  ["couchsurfing.org", "Couchsurfing"],
+  ["couchsurfing.com", "Couchsurfing"],
+  ["foursquare.com", "Foursquare"],
+  ["xing.com", "XING"],
+  ["telegram.org", "Telegram"],
+  ["whatsapp.com", "WhatsApp"],
+  ["tinder.com", "Tinder"],
+  ["bumble.com", "Bumble"],
+  ["hyves.nl", "Hyves"],
+]);
 
-const recentServices: Record<string, string> = {
-  "strava.com": "Touch Grass",
-  "tiktok.com": "For You",
-  "snapchat.com": "Snap Back",
-  "discord.com": "Another Day, Another Server",
-  "zoom.us": "You’re on Mute",
-  "openai.com": "Prompt Engineer",
-  "cursor.com": "Vibe Coder",
-  "lovable.dev": "Vibe Coder",
-};
+const nostalgia = new Map([
+  ["neopets.com", "Neopets"],
+  ["icq.com", "ICQ"],
+  ["hyves.nl", "Hyves"],
+  ["myspace.com", "Myspace"],
+  ["deviantart.com", "DeviantArt"],
+  ["foursquare.com", "Foursquare"],
+  ["skype.com", "Skype"],
+  ["livejournal.com", "LiveJournal"],
+  ["photobucket.com", "Photobucket"],
+  ["geocities.com", "GeoCities"],
+  ["friendster.com", "Friendster"],
+  ["habbo.com", "Habbo"],
+  ["last.fm", "Last.fm"],
+  ["flickr.com", "Flickr"],
+  ["digg.com", "Digg"],
+  ["tumblr.com", "Tumblr"],
+  ["newgrounds.com", "Newgrounds"],
+  ["blogger.com", "Blogger"],
+  ["runescape.com", "RuneScape"],
+  ["clubpenguin.com", "Club Penguin"],
+  ["miniclip.com", "Miniclip"],
+  ["secondlife.com", "Second Life"],
+  ["napster.com", "Napster"],
+  ["pandora.com", "Pandora"],
+  ["grooveshark.com", "Grooveshark"],
+  ["stumbleupon.com", "StumbleUpon"],
+  ["delicious.com", "Delicious"],
+  ["yahoogroups.com", "Yahoo Groups"],
+]);
+
+// Unwrapped ranks reported data classes by how hard the information is to replace.
+// Count each category once so several password fields cannot outweigh a passport.
+function breachImpact(classes: string[]) {
+  const has = (...names: string[]) => names.some((name) => classes.includes(name));
+  let impact = 0;
+  if (has("Biometric data", "Social security numbers", "Passport numbers",
+    "Government issued IDs", "Driver's licenses")) impact += 16;
+  if (has("Bank account numbers", "Financial transactions", "Taxation records")) impact += 8;
+  if (has("Personal health data", "Health insurance information")) impact += 8;
+  if (has("Physical addresses", "Geographic locations")) impact += 4;
+  if (has("Dates of birth", "Phone numbers", "Credit cards", "Bank card numbers")) impact += 2;
+  if (has("Email addresses", "Passwords", "Historical passwords", "Usernames")) impact += 1;
+  return impact;
+}
+
 // Snapshot the local archive through 2026 UTC, not the provider's entire mailbox.
 export function unwrapped(
   db: ReturnType<typeof getDb> = getDb(),
@@ -66,7 +107,6 @@ export function unwrapped(
  min(CASE WHEN m.type='purchase' THEN m.date END) AS receipt,
  min(CASE WHEN m.type='social' THEN m.date END) AS network,
  min(CASE WHEN m.type='promotion' THEN m.date END) AS promo,
- min(CASE WHEN m.type='update' THEN m.date END) AS notice,
  max(CASE WHEN coalesce(m.type,'')!='personal' THEN m.date END) AS latest,
  count(CASE WHEN coalesce(m.type,'')!='personal' THEN 1 END) AS contacts
  FROM messages m JOIN vendors v ON v.id=m.vendor_id WHERE m.date BETWEEN ? AND ?
@@ -87,7 +127,6 @@ export function unwrapped(
       receipt: number | null;
       network: number | null;
       promo: number | null;
-      notice: number | null;
       latest: number;
       contacts: number;
     }[];
@@ -98,17 +137,19 @@ export function unwrapped(
       {
         name: string;
         year: number;
+        firstContact: number;
         promotions: number;
         latest: number;
         contacts: number;
       }
     >();
-    const modern = new Set<string>();
-    const memories = new Set<string>();
+    const relics = new Map<string, number>();
     let purchase = 0,
       social = 0;
+    const incidents = new Map<string, {
+      name: string; year: number; at: number; accounts: number; impact: number;
+    }>();
     const matched = new Set<string>();
-    const examples: { name: string; year: number }[] = [];
     let oldest = end,
       emails = 0,
       yearMail = 0;
@@ -121,20 +162,15 @@ export function unwrapped(
       if (r.firstBusiness === null || PERSONAL_DOMAINS.includes(r.root_domain))
         continue;
       eligible.push(r.id);
-      if (
-        r.latest >= Date.UTC(2021, 0) &&
-        Object.hasOwn(recentServices, r.root_domain)
-      )
-        modern.add(recentServices[r.root_domain]);
-      if (
-        r.firstBusiness < Date.UTC(2015, 0) &&
-        Object.hasOwn(nostalgia, r.root_domain)
-      )
-        memories.add(nostalgia[r.root_domain]);
+      const service = nostalgia.get(r.root_domain);
+      if (service && r.firstBusiness < Date.UTC(2015, 0)) {
+        relics.set(service, (relics.get(service) ?? 0) + r.contacts);
+      }
       const id = r.identity;
       if (!companies.has(id))
         companies.set(id, {
           name: r.name.slice(0, 48),
+          firstContact: r.firstBusiness,
           year: new Date(r.firstBusiness).getUTCFullYear(),
           promotions: 0,
           latest: 0,
@@ -144,32 +180,35 @@ export function unwrapped(
       company.promotions += r.promotions;
       company.latest = Math.max(company.latest, r.latest);
       company.contacts += r.contacts;
-      if (!lookup || matched.has(id)) continue;
-      const hit = lookup
-        .find(r.root_domain)
-        .find(
-          (b) =>
-            b.is_verified &&
-            !b.is_sensitive &&
-            Date.parse(b.breach_date) <= end,
-        );
-      if (hit) {
+      if (!lookup) continue;
+      for (const breach of lookup.find(r.root_domain)) {
+        const at = Date.parse(breach.breach_date);
+        if (!breach.is_verified || breach.is_sensitive || !(at <= end)) continue;
+        if (at < company.firstContact) continue;
         matched.add(id);
-        if (examples.length < 3)
-          examples.push({
-            name: hit.title.slice(0, 48),
-            year: Number(hit.breach_date.slice(0, 4)),
-          });
+        if (incidents.has(breach.name)) continue;
+        const classes = JSON.parse(breach.data_classes || "[]") as string[];
+        incidents.set(breach.name, {
+          name: breach.title.slice(0, 48),
+          year: new Date(at).getUTCFullYear(),
+          at,
+          accounts: breach.pwn_count,
+          impact: breachImpact(classes),
+        });
       }
     }
+    const records = [...incidents.values()].sort((a, b) => a.at - b.at);
+    const firstBreach = records[0];
+    const latest = records[records.length - 1];
+    const biggest = records.reduce((a, b) => a.accounts >= b.accounts ? a : b, firstBreach);
+    const critical = records.reduce((a, b) => a.impact > b.impact ? a : b, firstBreach);
     type Story = Unwrapped["privateStory"];
     const firsts: Story["firsts"] = [];
     for (const [field, label] of [
       ["firstBusiness", "First company"],
-      ["receipt", "First purchase email"],
-      ["network", "First social notification"],
-      ["promo", "First promotion"],
-      ["notice", "First update"],
+      ["receipt", "First purchase"],
+      ["promo", "First mailing list"],
+      ["network", "First social network"],
     ] as const) {
       let at = Infinity,
         name = "";
@@ -181,7 +220,9 @@ export function unwrapped(
           !PERSONAL_DOMAINS.includes(row.root_domain)
         ) {
           at = t;
-          name = row.name.slice(0, 48);
+          name = field === "network"
+            ? socialNames.get(row.root_domain) ?? row.name.slice(0, 48)
+            : row.name.slice(0, 48);
         }
       }
       if (name)
@@ -193,10 +234,19 @@ export function unwrapped(
         `SELECT CAST(strftime('%Y',date/1000,'unixepoch') AS INTEGER) AS year,count(*) AS count FROM messages WHERE vendor_id IS NOT NULL AND date BETWEEN ? AND ? GROUP BY year ORDER BY year`,
       )
       .all(start, end) as Story["years"];
+    const months = Array<number>(12).fill(0);
+    const monthly = db.prepare(`
+      SELECT CAST(strftime('%m',date/1000,'unixepoch') AS INTEGER) AS month, count(*) AS count
+      FROM messages WHERE vendor_id IS NOT NULL AND date BETWEEN ? AND ?
+      GROUP BY month
+    `).all(Date.UTC(2026, 0), end) as { month: number; count: number }[];
+    for (const { month, count } of monthly) months[month - 1] = count;
     let longestId: string | undefined,
       topId: string | undefined,
-      singles = 0;
+      singles = 0,
+      newCompanies = 0;
     for (const [id, c] of companies) {
+      if (c.year === 2026) newCompanies++;
       if (c.contacts === 1) singles++;
       if (
         c.latest >= Date.UTC(2026, 0) &&
@@ -232,19 +282,24 @@ export function unwrapped(
       topId !== comebackId &&
       companies.get(topId);
     const top = winner ? { name: winner.name, count: winner.promotions } : null;
+    const memories = [...relics]
+      .filter(([, contacts]) => contacts >= 2)
+      .sort((a, b) => b[1] - a[1])
+      .map(([service]) => service);
     const impact = getImpactStats(db, [start, end]);
-    const { uniqueVendors, mailingListCount } = getFootprintStats(db, end);
+    const { uniqueVendors, mailingListCount, newAccounts, newLists } =
+      getFootprintStats(db, end, Date.UTC(2026, 0));
     return {
       emails,
       yearMail,
       companies: companies.size,
       accounts: uniqueVendors,
       lists: mailingListCount,
-      relics: memories.size,
+      relics: memories.length,
       purchase,
       social,
       privateStory: {
-        memories: [...memories, ...modern].slice(0, 2),
+        memories,
         birthday: oldest,
         firsts,
         years,
@@ -252,7 +307,21 @@ export function unwrapped(
         singles,
         comeback,
         top,
-        breaches: lookup ? { count: matched.size, examples } : null,
+        incidents: lookup ? records.length : undefined,
+        recap: {
+          companies: newCompanies,
+          accounts: newAccounts,
+          lists: newLists,
+          months,
+          incidents: lookup ? records.filter((row) => row.year === 2026).length : undefined,
+        },
+        breaches: firstBreach ? {
+          count: matched.size,
+          first: { name: firstBreach.name, year: firstBreach.year },
+          latest: { name: latest.name, year: latest.year },
+          biggest: { name: biggest.name, accounts: biggest.accounts },
+          critical: critical.impact >= 4 ? critical.name : undefined,
+        } : null,
         details: findingCompanyCounts(db, start, end, eligible),
       },
       first: new Date(oldest).getUTCFullYear(),
