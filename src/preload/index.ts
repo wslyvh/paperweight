@@ -29,6 +29,7 @@ const api: ElectronAPI = {
 
   getSyncStatus: () => ipcRenderer.invoke(IPC.getSyncStatus),
 
+  getUnwrapped: (email: string) => ipcRenderer.invoke(IPC.getUnwrapped, email),
   getDashboardStats: () => ipcRenderer.invoke(IPC.getDashboardStats),
 
   getDashboardTrend: () => ipcRenderer.invoke(IPC.getDashboardTrend),

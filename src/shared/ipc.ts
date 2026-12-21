@@ -55,6 +55,7 @@ export const IPC = {
   getAccountInfo: "get-account-info",
   startSync: "start-sync",
   getSyncStatus: "get-sync-status",
+  getUnwrapped: "get-unwrapped",
   getDashboardStats: "get-dashboard-stats",
   getDashboardTrend: "get-dashboard-trend",
   queryVendors: "query-vendors",
@@ -157,6 +158,7 @@ export interface ElectronAPI {
   getAccountInfo: () => Promise<AccountInfo>;
   startSync: () => Promise<void>;
   getSyncStatus: () => Promise<SyncStatus>;
+  getUnwrapped: (email: string) => Promise<Unwrapped | "syncing" | null>;
   getDashboardStats: () => Promise<DashboardStats>;
   getDashboardTrend: () => Promise<ChartTrend>;
   queryVendors: (query: VendorQuery) => Promise<{ vendors: Vendor[]; total: number }>;
@@ -265,3 +267,43 @@ export interface ElectronAPI {
 }
 
 export type { SyncStatus };
+
+export interface Unwrapped {
+  privateStory: {
+    incidents?: number;
+    recap: {
+      companies: number;
+      accounts: number;
+      lists: number;
+      months: number[];
+      incidents?: number;
+    };
+    breaches: {
+      count: number;
+      first: { name: string; year: number };
+      latest: { name: string; year: number };
+      biggest: { name: string; accounts: number };
+      critical?: string;
+    } | null;
+    details: {type:import('./types').PiiType;companies:number;matchedPhones:number}[];
+    memories: string[];
+    birthday: number;
+    firsts: {name:string;year:number;label:string}[];
+    years: {year:number;count:number}[];
+    longest: {name:string;year:number}|null;
+    singles:number;
+    comeback:{name:string;gap:number}|null;
+    top: {name:string;count:number}|null;
+  };
+  first: number;
+  emails: number;
+  companies: number;
+  accounts: number;
+  lists: number;
+  yearMail: number;
+  cleaned: number;
+  unsub: number;
+  relics: number;
+  purchase: number;
+  social: number;
+}

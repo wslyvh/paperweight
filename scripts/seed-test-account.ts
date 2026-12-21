@@ -123,6 +123,7 @@ initDb(
 createAccountDb(dbPath);
 
 const d = getDb();
+d.prepare("UPDATE sync_state SET historical_done = 1 WHERE id = 1").run();
 saveGlobalSetting("activeAccount", TEST_EMAIL);
 
 // Without this marker, migrateScanScopeAllMail() (src/main/migrations.ts) treats this
@@ -764,15 +765,28 @@ seedListShowcase({ name: "Junkpile Offers", domain: "junkpile-offers.test", cate
 // admission rule) breach-only promotion into the Accounts view.
 const BREACH_VENDORS: Array<{ name: string; domain: string; category: CategoryId; profile: Profile }> = [
   { name: "LinkedIn", domain: "linkedin.com", category: "social", profile: "mixed" },
+  { name: "Miniclip", domain: "miniclip.com", category: "services", profile: "account" },
+  { name: "Flickr", domain: "flickr.com", category: "services", profile: "account" },
+  { name: "Neopets", domain: "neopets.com", category: "services", profile: "account" },
+  { name: "Hyves", domain: "hyves.nl", category: "services", profile: "account" },
+  { name: "LiveJournal", domain: "livejournal.com", category: "services", profile: "account" },
   { name: "Adobe", domain: "adobe.com", category: "services", profile: "account" },
   { name: "MyFitnessPal", domain: "myfitnesspal.com", category: "services", profile: "account" },
   { name: "Deezer", domain: "deezer.com", category: "entertainment", profile: "newsletter" },
   { name: "Chegg", domain: "chegg.com", category: "services", profile: "shop" },
 ];
+const firstYear: Record<string, number> = { "miniclip.com": 2004, "flickr.com": 2010, "neopets.com": 2002, "hyves.nl": 2006, "livejournal.com": 2008, "adobe.com": 2007, "linkedin.com": 2012, "chegg.com": 2017 };
 const breachVendorIds: Record<string, number> = {};
 for (const v of BREACH_VENDORS) {
   const vendorId = insertVendor(v.domain, v.name, v.category);
   seedInbox(vendorId, v.domain, v.profile, false);
+  // Include older messages for the Unwrapped timeline without adding accounts.
+  if (firstYear[v.domain]) {
+    d.prepare(`UPDATE messages SET date = ? WHERE id = (
+      SELECT id FROM messages WHERE vendor_id = ? AND type != 'personal' ORDER BY date LIMIT 1
+    )`).run(Date.UTC(firstYear[v.domain], 5, 1), vendorId);
+    recomputeVendorStatsAndFlags(vendorId);
+  }
   breachVendorIds[v.domain] = vendorId;
 }
 
