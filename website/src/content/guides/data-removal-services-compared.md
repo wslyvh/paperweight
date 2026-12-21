@@ -232,7 +232,7 @@ Free includes one email account, full-history sync, account and mailing-list dis
 
 A few things Paperweight does not do, that some readers may be expecting:
 
-- **No people-search or data broker scrubbing.** If your goal is removing public listings from people-search sites, a manual approach (Privacy Guides has [the canonical list](https://www.privacyguides.org/en/data-broker-removals/)) or a verified scrubber is the right tool. Paperweight is intentionally not in that lane.
+- **No people-search or data broker scrubbing.** If your goal is removing public listings from people-search sites, [f\*ck_data_brokers](https://databrokers.dev/) is a free, open-source CLI that generates and tracks jurisdiction-specific deletion and opt-out letters from public broker registries. Privacy Guides also has [the canonical list](https://www.privacyguides.org/en/data-broker-removals/) for a fully manual approach, while a verified scrubber is another option. Paperweight is intentionally not in that lane.
 - **GDPR has the most legal teeth in the EU, UK, and California.** Other US states are adding similar protections, but the legal compulsion behind a request still varies by jurisdiction.
 - **What is not in your inbox is invisible.** Paperweight discovers companies by the emails they have sent you. Accounts where you deleted the welcome email, never received marketing, or signed up via OAuth without any email trail will not surface.
 - **No cross-device sync.** Each install is independent. If you have multiple machines, the catalogue does not follow you between them.
