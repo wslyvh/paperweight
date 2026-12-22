@@ -1,5 +1,5 @@
 /**
- * Build script: reads /companies/*.json and creates resources/companies.db
+ * Build resources/companies.db from data/datenanfragen and data/paperweight.
  *
  * Run manually: yarn build:companies
  *

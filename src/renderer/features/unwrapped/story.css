@@ -1,10 +1,10 @@
 @font-face {
   font-family: UW;
-  src: url(../../../../website/public/fonts/Ubuntu-Medium.ttf);
+  src: url(../../assets/fonts/Ubuntu-Medium.ttf);
 }
 @font-face {
   font-family: UWmono;
-  src: url(../../../../website/public/fonts/JetBrainsMono-Medium.ttf);
+  src: url(../../assets/fonts/JetBrainsMono-Medium.ttf);
 }
 @scope (.unwrap) {
 :scope h1 {overflow-wrap:anywhere}
@@ -231,7 +231,7 @@
 .uw-stone {
   position: absolute;
   inset: 9%;
-  background: url(../../../../website/public/icon.png) center/contain no-repeat;
+  background: url(../../../../build/icon.png) center/contain no-repeat;
   z-index: 1;
   filter: drop-shadow(0 10px 10px #10141b66);
 }

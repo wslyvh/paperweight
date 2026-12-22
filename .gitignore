@@ -1,7 +1,6 @@
 node_modules/
 out/
 dist/
-.next/
 coverage/
 *.log
 .DS_Store
@@ -16,16 +15,11 @@ coverage/
 
 # editor / tooling
 .claude/
-/docs/
-*.md
-!website/src/content/**
+/AGENTS.md
 
-# analysis package: real mail samples never enter git; public docs do,
-# the working design doc does not
+# local mail samples and analysis fixtures
 /analysis/samples/
 /analysis/fixtures/
-!analysis/**/*.md
-/analysis/ENGINE_DESIGN.md
 
 # real mail samples anywhere else: same rule, they carry personal data
 *.eml

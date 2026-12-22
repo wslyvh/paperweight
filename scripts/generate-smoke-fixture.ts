@@ -59,7 +59,7 @@ const database = new Database(dbPath);
 initSchema(database);
 database.close();
 
-// Synthetic input only: encrypt-smoke-fixture.cjs encrypts this before app startup.
+// Synthetic input only: encryptProfile encrypts this before app startup.
 writeFileSync(
   join(userDataDir, `${fileKey}.enc`),
   JSON.stringify({
