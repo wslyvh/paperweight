@@ -28,10 +28,7 @@
     "fixture:regenerate": "yarn build:companies && yarn build:breaches && cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron --import tsx scripts/generate-smoke-fixture.ts test/fixtures/smoke-account --replace",
     "test:smoke": "yarn build && tsx scripts/smoke-desktop.ts",
     "test:analysis": "yarn --cwd analysis test",
-    "test:all": "yarn test && yarn test:analysis && yarn test:smoke && yarn test:mcp",
-    "scripts:stats": "tsx scripts/release-stats.ts",
-    "build:breach": "cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron --import tsx scripts/generate-breach-content.ts",
-    "build:enforcement": "cross-env TSX_TSCONFIG_PATH=tsconfig.node.json ELECTRON_RUN_AS_NODE=1 electron --import tsx scripts/build-enforcement-db.ts"
+    "test:all": "yarn test && yarn test:analysis && yarn test:smoke && yarn test:mcp"
   },
   "build": {
     "appId": "email.paperweight",

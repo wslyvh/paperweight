@@ -7,7 +7,7 @@ import hearts from "./hearts.png";
 import couture from "./couture.png";
 import bag from "./bag.png";
 import eraser from "./eraser.png";
-import logo from "../../../../website/public/icon.png";
+import logo from "../../../../build/icon.png";
 export const outfits = [
   { label: "Heart sunglasses", image: hearts },
   { label: "Couture hat", image: couture },

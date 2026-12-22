@@ -600,13 +600,9 @@ export function createMicrosoftProvider(
       }
     },
 
-    // No removal tracking for Microsoft (adds-only, like IMAP). Graph delta is per-folder
-    // only, so an inbox delta's `@removed` can't distinguish "moved to Archive" (still in
-    // our all-mail scope — keep) from "deleted/trashed" (remove), and default Graph IDs
-    // change on move so we can't re-resolve to disambiguate. Using it would wrongly delete
-    // archived mail. Externally-deleted messages therefore linger until a full re-sync —
-    // the same limitation IMAP has. Proper deletion handling needs a reconciliation pass
-    // (see docs/lessons.md → "Our sync has no deletion reconciliation").
+    // Graph reports removals per folder. Even with immutable IDs, `@removed` alone
+    // can't distinguish a move to Archive from a deletion. Keep archived mail in
+    // scope and leave external deletions to a full re-sync.
 
     async disconnect(): Promise<void> {
       // Nothing to clean up for Graph API

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
-import logo from "../../../../website/public/icon.png";
+import logo from "../../../../build/icon.png";
 import "./story.css";
 
 const Story = lazy(() => import("./Story"));
