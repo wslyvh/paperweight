@@ -1735,5 +1735,21 @@
     ],
     "suggested-transport-medium": "email",
     "quality": "verified"
+  },
+  {
+    "slug": "guitar-center",
+    "relevant-countries": ["us"],
+    "categories": ["shopping"],
+    "name": "Guitar Center, Inc.",
+    "address": "Attention: Legal Department\n5795 Lindero Canyon Road\nWestlake Village, CA 91362\nUnited States",
+    "phone": "+1 866-498-7882",
+    "web": "https://www.guitarcenter.com",
+    "webform": "https://www.guitarcenter.com/pages/data-request",
+    "sources": [
+      "https://www.guitarcenter.com/pages/privacy-rights-policy",
+      "https://www.guitarcenter.com/pages/data-request"
+    ],
+    "suggested-transport-medium": "webform",
+    "quality": "verified"
   }
 ]
