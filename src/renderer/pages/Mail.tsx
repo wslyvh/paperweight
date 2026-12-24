@@ -7,6 +7,7 @@ import { formatRelativeDate } from "@shared/formatting";
 import { parseMailto, PAPERWEIGHT_UNSUB_BODY } from "@shared/utils";
 import { ArrowUpDown, BadgeCheck, BellOff, ChevronLeft, ChevronRight, Flag, SlidersHorizontal, Trash2 } from "lucide-react";
 import ActionModal from "../components/ActionModal";
+import PlainTextMessageModal from "../components/PlainTextMessageModal";
 import { MAILBOX_CHANGED, requireSameMailbox, viewedMailboxEmail } from "../hooks/useAccounts";
 
 // ---------- types ----------
@@ -204,6 +205,7 @@ export default function Mail() {
   const [messagesCache, setMessagesCache] = useState<
     Map<number, Array<{ id: string; subject?: string; date: number }>>
   >(new Map());
+  const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   const [methodsCache, setMethodsCache] = useState<
     Map<number, UnsubscribeEntry[]>
   >(new Map());
@@ -1546,9 +1548,11 @@ export default function Mail() {
                       ) : (
                         <div className="divide-y divide-base-300">
                           {messages.map((msg) => (
-                            <div
+                            <button
                               key={msg.id}
-                              className="px-4 py-3 flex items-center gap-4"
+                              type="button"
+                              className="w-full px-4 py-3 flex items-center gap-4 text-left hover:bg-base-200 transition-colors"
+                              onClick={() => setOpenMessageId(msg.id)}
                             >
                               <span className="text-sm text-base-content/50 shrink-0 w-24">
                                 {formatRelativeDate(msg.date)}
@@ -1556,7 +1560,7 @@ export default function Mail() {
                               <span className="text-sm truncate">
                                 {msg.subject ?? "(No subject)"}
                               </span>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -1590,6 +1594,10 @@ export default function Mail() {
       )}
 
       {renderModal()}
+      <PlainTextMessageModal
+        messageId={openMessageId}
+        onClose={() => setOpenMessageId(null)}
+      />
     </div>
   );
 }

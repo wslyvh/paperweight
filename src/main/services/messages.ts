@@ -1,5 +1,5 @@
 import { getDb } from "../db";
-import type { Message, MessageType, UnsubscribeEntry } from "@shared/types";
+import type { Message, MessageDetail, MessageType, UnsubscribeEntry } from "@shared/types";
 import { BODY_PREVIEW_LENGTH } from "@shared/types";
 import type { EmailMessage } from "../providers/types";
 import { actionableListMailSql } from "./messageVocabulary";
@@ -135,6 +135,36 @@ export function getMessagesByVendor(vendorId: number, limit: number): Message[] 
   return d
     .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE vendor_id = ? ORDER BY date DESC LIMIT ?`)
     .all(vendorId, limit) as Message[];
+}
+
+export function getMessageDetail(messageId: string): MessageDetail | undefined {
+  const d = getDb();
+  const row = d.prepare(`
+    SELECT id, sender_email, sender_name, subject, date, body_text, body_preview, body_state
+    FROM messages
+    WHERE id = ?
+  `).get(messageId) as {
+    id: string;
+    sender_email: string;
+    sender_name: string | null;
+    subject: string | null;
+    date: number;
+    body_text: string | null;
+    body_preview: string | null;
+    body_state: "missing" | "available" | "truncated";
+  } | undefined;
+
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    sender_email: row.sender_email,
+    sender_name: row.sender_name ?? undefined,
+    subject: row.subject ?? undefined,
+    date: row.date,
+    body_text: row.body_text ?? undefined,
+    body_preview: row.body_preview ?? undefined,
+    body_state: row.body_state,
+  };
 }
 
 // Re-derive per-message "unsubscribed" status from the durable action_log after

@@ -147,6 +147,17 @@ export interface Message {
   status?: MessageStatus;
 }
 
+export interface MessageDetail {
+  id: string;
+  sender_email: string;
+  sender_name?: string;
+  subject?: string;
+  date: number;
+  body_text?: string;
+  body_preview?: string;
+  body_state: "missing" | "available" | "truncated";
+}
+
 export interface WhitelistEntry {
   id: number;
   value: string;
