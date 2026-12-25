@@ -1751,5 +1751,33 @@
     ],
     "suggested-transport-medium": "webform",
     "quality": "verified"
+  },
+  {
+    "slug": "dospara",
+    "relevant-countries": ["jp"],
+    "categories": ["shopping"],
+    "name": "THIRDWAVE CORPORATION",
+    "runs": ["Dospara", "ドスパラ"],
+    "web": "https://www.dospara.co.jp/",
+    "phone": "+81 3-4332-9194",
+    "sources": [
+      "https://www.dospara.co.jp/5info/cts_privacy",
+      "https://info.twave.co.jp/company/"
+    ],
+    "quality": "verified"
+  },
+  {
+    "slug": "stanley-black-decker",
+    "relevant-countries": ["all"],
+    "categories": ["shopping"],
+    "name": "Stanley Black & Decker, Inc.",
+    "web": "https://www.stanleyblackanddecker.com/",
+    "webform": "https://privacyportal-eu.onetrust.com/webform/049d4fb1-d34c-492a-b8cb-90a2427fc05e/8231fc5f-c921-4ad7-96bd-f95c94840a79",
+    "sources": [
+      "https://www.stanleyblackanddecker.com/privacy-policy",
+      "https://www.dewalt.com/en-us"
+    ],
+    "suggested-transport-medium": "webform",
+    "quality": "verified"
   }
 ]
