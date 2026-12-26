@@ -39,6 +39,7 @@ import {
   Info,
 } from "lucide-react";
 import ActionModal from "../components/ActionModal";
+import PlainTextMessageModal from "../components/PlainTextMessageModal";
 import { CaseListRow } from "../components/CaseListRow";
 import FoundInEmails from "../components/FoundInEmails";
 import { canAccountSend } from "../utils/account";
@@ -74,9 +75,11 @@ function tabClass(active: boolean): string {
 function EmailsBySender({
   messages,
   senderCount,
+  onOpenMessage,
 }: {
   messages: Message[];
   senderCount: number;
+  onOpenMessage: (messageId: string) => void;
 }) {
   const grouped = new Map<string, typeof messages>();
   for (const msg of messages) {
@@ -98,7 +101,12 @@ function EmailsBySender({
             </p>
           )}
           {msgs.slice(0, perSenderLimit).map((msg) => (
-            <div key={msg.id} className="px-4 py-2 flex gap-4 text-sm">
+            <button
+              key={msg.id}
+              type="button"
+              className="w-full px-4 py-2 flex gap-4 text-sm text-left hover:bg-base-200 transition-colors"
+              onClick={() => onOpenMessage(msg.id)}
+            >
               <span className="text-base-content/50 shrink-0 w-24 whitespace-nowrap">
                 {formatRelativeDate(msg.date)}
               </span>
@@ -110,7 +118,7 @@ function EmailsBySender({
                   </p>
                 )}
               </div>
-            </div>
+            </button>
           ))}
         </div>
       ))}
@@ -356,6 +364,7 @@ export default function AccountDetail() {
   const [pendingGdprRecord, setPendingGdprRecord] = useState<GdprSendRecovery>();
   const [vendorCases, setVendorCases] = useState<GdprCaseSummary[]>([]);
   const [canSend, setCanSend] = useState(true);
+  const [openMessageId, setOpenMessageId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!groupKey) return;
@@ -1815,6 +1824,7 @@ export default function AccountDetail() {
             <EmailsBySender
               messages={allMessages}
               senderCount={vendor.sender_count}
+              onOpenMessage={setOpenMessageId}
             />
           ) : (
             <p className="text-base-content/50 text-sm px-4 py-2">
@@ -2226,6 +2236,10 @@ export default function AccountDetail() {
           </label>
         </ActionModal>
       )}
+      <PlainTextMessageModal
+        messageId={openMessageId}
+        onClose={() => setOpenMessageId(null)}
+      />
     </div>
   );
 }

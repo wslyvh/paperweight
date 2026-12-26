@@ -3,6 +3,7 @@ import { IPC } from "@shared/ipc";
 import { isEmailOrDomain, isIntInRange, isString } from "@shared/validation";
 import {
   getAllUnsubscribeMethodsForVendor,
+  getMessageDetail,
   getMessagesByVendor,
   markListUnsubscribed,
   markVendorUnsubscribed,
@@ -43,6 +44,13 @@ export function registerMessageHandlers(): void {
       return getMessagesByVendor(vendorId, limit);
     }
   );
+
+  handle(IPC.getMessageDetail, (_event, messageId: unknown) => {
+    if (!isString(messageId) || !messageId.trim()) {
+      throw new Error("Invalid message ID");
+    }
+    return getMessageDetail(messageId);
+  });
 
   handle(IPC.addWhitelistEntry, (_event, value: unknown) => {
     if (!isEmailOrDomain(value)) throw new Error("Invalid value");
