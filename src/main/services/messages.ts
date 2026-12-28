@@ -195,21 +195,6 @@ export function getVendorIdsByMessageIds(ids: string[]): number[] {
   return Array.from(vendorIds);
 }
 
-export function markVendorUnsubscribed(vendorId: number): void {
-  const d = getDb();
-  const rows = d.prepare(
-    `SELECT COUNT(*) as count, COALESCE(SUM(size_bytes), 0) as total_size
-     FROM messages WHERE vendor_id = ? AND unsubscribe_url IS NOT NULL`
-  ).get(vendorId) as { count: number; total_size: number };
-  d.prepare(
-    `UPDATE messages SET status = 'unsubscribed'
-     WHERE vendor_id = ? AND unsubscribe_url IS NOT NULL`
-  ).run(vendorId);
-  if (rows.count > 0) {
-    insertActionLog(vendorId, "unsubscribed", rows.count, 0);
-  }
-}
-
 export function markListUnsubscribed(vendorId: number, url: string): void {
   const d = getDb();
   const rows = d.prepare(

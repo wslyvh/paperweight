@@ -4,7 +4,7 @@ import { getActiveEmail } from "../credentials";
 import { unwrapped } from "../services/unwrapped";
 import { handle } from "./access";
 import { IPC } from "@shared/ipc";
-import { getDashboardStats, getDashboardTrend, getImpactStats, getRiskCounts, getActivityLog } from "../services/stats";
+import { getDashboardStats, getDashboardTrend, getImpactStats, getActivityLog } from "../services/stats";
 
 export function registerStatsHandlers(): void {
   handle(IPC.getUnwrapped, (_event, email: string) => {
@@ -26,8 +26,6 @@ export function registerStatsHandlers(): void {
   handle(IPC.getDashboardTrend, () => getDashboardTrend(90));
 
   handle(IPC.getImpactStats, () => getImpactStats());
-
-  handle(IPC.getRiskCounts, () => getRiskCounts());
 
   handle(IPC.getActivityLog, (_e, limit: number, offset: number) =>
     getActivityLog(limit, offset)

@@ -376,42 +376,6 @@ export async function getEmailConnection(): Promise<EmailConnection | null> {
   }
 }
 
-export async function trashMessage(messageId: string) {
-  await requirePro();
-  const provider = await getProvider();
-  try {
-    await provider.connect();
-    await requirePro();
-    await provider.trashMessage(messageId);
-  } finally {
-    await provider.disconnect();
-  }
-}
-
-export async function markMessageAsSpam(messageId: string) {
-  await requirePro();
-  const provider = await getProvider();
-  try {
-    await provider.connect();
-    await requirePro();
-    await provider.markAsSpam(messageId);
-  } finally {
-    await provider.disconnect();
-  }
-}
-
-export async function markMessageAsRead(messageId: string, isRead: boolean) {
-  await requirePro();
-  const provider = await getProvider();
-  try {
-    await provider.connect();
-    await requirePro();
-    await provider.markAsRead(messageId, isRead);
-  } finally {
-    await provider.disconnect();
-  }
-}
-
 type BulkActionType = "trashed" | "spam_reported";
 
 async function bulkActionVendorMessages(

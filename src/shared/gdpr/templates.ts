@@ -1,6 +1,6 @@
 import type { EmailTemplate } from "./types";
 
-export const EMAIL_TEMPLATES: Record<string, EmailTemplate> = {
+const EMAIL_TEMPLATES: Record<string, EmailTemplate> = {
   en: {
     accountRefLabel: "Account reference",
     deletionSubject: "Personal Data Deletion Request",
@@ -399,7 +399,7 @@ Com os melhores cumprimentos,
   },
 };
 
-export function applyTemplate(
+function applyTemplate(
   template: string,
   userEmail: string,
   accountIdentifier?: string,

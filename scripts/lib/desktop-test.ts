@@ -29,7 +29,7 @@ export function electronArgs() {
   ];
 }
 
-export function desktopEnv(profile: string) {
+function desktopEnv(profile: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, PAPERWEIGHT_SEED: profile };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.PAPERWEIGHT_MCP;

@@ -59,6 +59,7 @@ export default defineConfig({
     },
   },
   renderer: {
+    build: { license: { fileName: "licenses.md" } },
     resolve: {
       alias: {
         "@": resolve("src/renderer"),

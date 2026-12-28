@@ -24,13 +24,13 @@ import { sendEmail } from "./email";
 import { getSetting, requirePro } from "./settings";
 import { getVendorDetail, updateVendor } from "./vendors";
 
-export type OutboundEmailApprovalResult =
+type OutboundEmailApprovalResult =
   | "confirmed"
   | "declined"
   | "cancelled"
   | "unavailable";
 
-export interface OutboundEmailApprovalRequest {
+interface OutboundEmailApprovalRequest {
   companyName: string;
   recipient: string;
   action: "access" | "deletion" | "reminder" | "followup";

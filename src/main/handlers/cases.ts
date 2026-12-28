@@ -2,9 +2,7 @@ import { handle } from "./access";
 import { IPC } from "@shared/ipc";
 import { isString } from "@shared/validation";
 import type {
-  ActionType,
   CreateGdprCaseInput,
-  GdprCaseEventInput,
   GdprCaseStatus,
   GdprRequestType,
 } from "@shared/types";
@@ -15,7 +13,6 @@ import {
   getGdprCaseById,
   getGdprCaseReplies,
   getUnseenCaseReplyCount,
-  insertGdprCaseEvent,
   linkGdprCaseMessage,
   markGdprCaseViewed,
   queryGdprCases,
@@ -115,12 +112,6 @@ export function registerCaseHandlers(): void {
   handle(IPC.reopenGdprCase, (_e, id: number) => reopenGdprCase(id));
 
   handle(IPC.escalateGdprCase, (_e, id: number) => escalateGdprCase(id));
-
-  handle(
-    IPC.addGdprCaseEvent,
-    (_e, caseId: number, actionType: ActionType, details?: GdprCaseEventInput) =>
-      insertGdprCaseEvent(caseId, actionType, details),
-  );
 
   handle(IPC.getGdprCaseReplies, (_e, caseId: number) =>
     getGdprCaseReplies(caseId),

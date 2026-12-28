@@ -333,12 +333,6 @@ export interface ImpactStats {
   dataReclaimedBytes: number;
 }
 
-export interface RiskCounts {
-  high: number;
-  medium: number;
-  low: number;
-}
-
 export type ActionType =
   | "unsubscribed"
   | "trashed"
@@ -556,7 +550,7 @@ export interface AccountInfo {
 
 export type AgentAccess = "off" | "read" | "actions";
 
-export interface McpClientServerConfig {
+interface McpClientServerConfig {
   command: string;
 }
 

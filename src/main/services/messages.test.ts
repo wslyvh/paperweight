@@ -9,9 +9,9 @@ import {
   getAllUnsubscribeMethodsForVendor,
   getMessageById,
   getMessageIdsByVendor,
+  insertActionLog,
   insertMessageVendor,
   markListUnsubscribed,
-  markVendorUnsubscribed,
   MESSAGE_COLUMNS,
   reapplyUnsubscribedFromActionLog,
 } from "./messages";
@@ -272,8 +272,7 @@ describe("insertMessageVendor — upsert on overlap re-sync", () => {
       }),
     });
     expect(insertMessageVendor(unsubscribed, vid)).toBe(true);
-    // Simulate the user unsubscribing (markVendorUnsubscribed sets status).
-    getDb().prepare("UPDATE messages SET status = 'unsubscribed' WHERE id = 'm6'").run();
+    markListUnsubscribed(vid, "https://acme.com/unsub");
 
     // Overlap re-sync of the same message.
     expect(insertMessageVendor(unsubscribed, vid)).toBe(false);
@@ -368,27 +367,6 @@ describe("unsubscribe targets", () => {
     ]);
   });
 
-  it("still supports whole-vendor unsubscribe", () => {
-    const vendorId = insertVendor("whole.example.test");
-    insertMessageVendor(fullMessage("all-a", {
-      senderEmail: "a@whole.example.test",
-      analysis: analysis({
-        type: "promotion",
-        unsubscribe: { method: "list-unsubscribe", target: "https://whole.example.test/a" },
-      }),
-    }), vendorId);
-    insertMessageVendor(fullMessage("all-b", {
-      senderEmail: "b@whole.example.test",
-      analysis: analysis({
-        type: "promotion",
-        unsubscribe: { method: "footer", target: "https://whole.example.test/b" },
-      }),
-    }), vendorId);
-    markVendorUnsubscribed(vendorId);
-    expect(getMessageById("all-a")?.status).toBe("unsubscribed");
-    expect(getMessageById("all-b")?.status).toBe("unsubscribed");
-  });
-
   it("keeps query-parameter list targets distinct", () => {
     const vendorId = insertVendor("params.example.test");
     insertMessageVendor(fullMessage("param-a", {
@@ -463,8 +441,8 @@ describe("unsubscribe targets", () => {
         unsubscribe: { method: "footer", target: "https://replay-whole.example.test/b" },
       }),
     }), wholeVendor);
-    markVendorUnsubscribed(wholeVendor);
-    getDb().prepare("UPDATE messages SET status = NULL WHERE vendor_id = ?").run(wholeVendor);
+    // Older versions logged vendor-wide actions without a list URL.
+    insertActionLog(wholeVendor, "unsubscribed", 2, 0);
     reapplyUnsubscribedFromActionLog();
     expect(getMessageById("replay-all-a")?.status).toBe("unsubscribed");
     expect(getMessageById("replay-all-b")?.status).toBe("unsubscribed");

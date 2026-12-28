@@ -316,22 +316,6 @@ export function createImapProvider(
       }
     },
 
-    async markAsRead(messageId: string, isRead: boolean): Promise<void> {
-      if (!client) throw new Error("Not connected to IMAP");
-
-      const uid = parseImapUid(messageId);
-      const lock = await client.getMailboxLock(await getScanMailbox());
-      try {
-        if (isRead) {
-          await client.messageFlagsAdd(`${uid}`, ["\\Seen"], { uid: true });
-        } else {
-          await client.messageFlagsRemove(`${uid}`, ["\\Seen"], { uid: true });
-        }
-      } finally {
-        lock.release();
-      }
-    },
-
     async sendEmail(to: string, subject: string, body: string, inReplyTo?: string): Promise<string | undefined> {
       const creds = await loadCredentials();
       if (!creds?.imap) throw new Error("No IMAP credentials stored");

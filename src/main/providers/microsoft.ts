@@ -233,35 +233,6 @@ async function graphPost(url: string, body: Record<string, unknown>): Promise<un
   }
 }
 
-async function graphPatch(url: string, body: Record<string, unknown>): Promise<void> {
-  let attempt = 0;
-  while (true) {
-    const token = await getValidAccessToken();
-    const response = await fetch(url, {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        ...IMMUTABLE_ID_HEADER,
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (response.status === 429 && attempt < GRAPH_MAX_RETRIES) {
-      await new Promise((r) => setTimeout(r, retryDelayMs(response, attempt)));
-      attempt++;
-      continue;
-    }
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(`Graph API error (${response.status}): ${text}`);
-    }
-
-    return;
-  }
-}
-
 // --- Message parsing ---
 
 interface GraphHeader {
@@ -538,10 +509,6 @@ export function createMicrosoftProvider(
       await graphPost(`${GRAPH_ME_BASE}/messages/${messageId}/move`, {
         destinationId: "junkemail",
       });
-    },
-
-    async markAsRead(messageId: string, isRead: boolean): Promise<void> {
-      await graphPatch(`${GRAPH_ME_BASE}/messages/${messageId}`, { isRead });
     },
 
     // Graph's sendMail only allows custom "x-" prefixed internetMessageHeaders,

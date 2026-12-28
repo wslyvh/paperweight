@@ -5,7 +5,6 @@ import {
   getAllUnsubscribeMethodsForVendor,
   getMessagesByVendor,
   markListUnsubscribed,
-  markVendorUnsubscribed,
 } from "../services/messages";
 import { addWhitelistEntry, removeWhitelistEntry, getWhitelistEntries } from "../services/settings";
 import { executeRfc8058Unsubscribe } from "../services/unsubscribe";
@@ -22,11 +21,6 @@ export function registerMessageHandlers(): void {
       throw new Error("Invalid URL: must be https");
     }
     return executeRfc8058Unsubscribe(url);
-  });
-
-  handle(IPC.markVendorUnsubscribed, (_event, vendorId: unknown) => {
-    if (typeof vendorId !== "number") throw new Error("Invalid vendor id");
-    markVendorUnsubscribed(vendorId);
   });
 
   handle(IPC.markListUnsubscribed, (_event, vendorId: unknown, url: unknown) => {

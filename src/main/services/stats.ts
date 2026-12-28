@@ -6,7 +6,6 @@ import type {
   DashboardStats,
   ChartTrend,
   ImpactStats,
-  RiskCounts,
   ActivityEntry,
   ActionType,
 } from "@shared/types";
@@ -184,22 +183,6 @@ export function getImpactStats(d: Database.Database = getDb(), range?: [number, 
     emailsDeleted: row.emails_deleted ?? 0,
     dataReclaimedBytes: 0,
   };
-}
-
-export function getRiskCounts(): RiskCounts {
-  const d = getDb();
-  const rows = d.prepare(
-    `SELECT ${COMPUTED_RISK_CASE} AS computed_risk, COUNT(*) as count
-     FROM vendors
-     GROUP BY computed_risk`
-  ).all() as Array<{ computed_risk: string; count: number }>;
-  const counts: RiskCounts = { high: 0, medium: 0, low: 0 };
-  for (const row of rows) {
-    if (row.computed_risk === "high") counts.high = row.count;
-    else if (row.computed_risk === "medium") counts.medium = row.count;
-    else if (row.computed_risk === "low") counts.low = row.count;
-  }
-  return counts;
 }
 
 export function getActivityLog(limit: number, offset: number): { entries: ActivityEntry[]; total: number } {

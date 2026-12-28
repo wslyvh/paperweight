@@ -69,9 +69,6 @@ const api: ElectronAPI = {
     return () => ipcRenderer.removeListener(IPC.syncProgress, handler);
   },
 
-  markVendorUnsubscribed: (vendorId) =>
-    ipcRenderer.invoke(IPC.markVendorUnsubscribed, vendorId),
-
   markListUnsubscribed: (vendorId, url) =>
     ipcRenderer.invoke(IPC.markListUnsubscribed, vendorId, url),
 
@@ -91,15 +88,6 @@ const api: ElectronAPI = {
 
   getVendorMessages: (vendorId, limit) =>
     ipcRenderer.invoke(IPC.getVendorMessages, vendorId, limit),
-
-  trashMessage: (messageId) =>
-    ipcRenderer.invoke(IPC.trashMessage, messageId),
-
-  markMessageAsSpam: (messageId) =>
-    ipcRenderer.invoke(IPC.markMessageAsSpam, messageId),
-
-  markMessageAsRead: (messageId, isRead) =>
-    ipcRenderer.invoke(IPC.markMessageAsRead, messageId, isRead),
 
   getEmailConnection: () => ipcRenderer.invoke(IPC.getEmailConnection),
 
@@ -130,8 +118,6 @@ const api: ElectronAPI = {
     ipcRenderer.invoke(IPC.reportSpamVendor, vendorId),
 
   getImpactStats: () => ipcRenderer.invoke(IPC.getImpactStats),
-
-  getRiskCounts: () => ipcRenderer.invoke(IPC.getRiskCounts),
 
   getActivityLog: (limit, offset) =>
     ipcRenderer.invoke(IPC.getActivityLog, limit, offset),
@@ -210,9 +196,6 @@ const api: ElectronAPI = {
   reopenGdprCase: (id) => ipcRenderer.invoke(IPC.reopenGdprCase, id),
 
   escalateGdprCase: (id) => ipcRenderer.invoke(IPC.escalateGdprCase, id),
-
-  addGdprCaseEvent: (caseId, actionType, details) =>
-    ipcRenderer.invoke(IPC.addGdprCaseEvent, caseId, actionType, details),
 
   getGdprCaseReplies: (caseId) =>
     ipcRenderer.invoke(IPC.getGdprCaseReplies, caseId),

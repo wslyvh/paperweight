@@ -439,18 +439,6 @@ export function createGmailProvider(
       });
     },
 
-    async markAsRead(messageId: string, isRead: boolean): Promise<void> {
-      if (isRead) {
-        await gmailApiPost(`/messages/${messageId}/modify`, {
-          removeLabelIds: ["UNREAD"],
-        });
-      } else {
-        await gmailApiPost(`/messages/${messageId}/modify`, {
-          addLabelIds: ["UNREAD"],
-        });
-      }
-    },
-
     async sendEmail(to: string, subject: string, body: string, inReplyTo?: string): Promise<string | undefined> {
       const token = await getValidAccessToken();
       const from = await fetchGmailProfileEmail(token);
