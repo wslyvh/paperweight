@@ -1,6 +1,7 @@
+import type { PrivacyRequest } from "@shared/types";
+
 export interface GdprSendRecovery {
-  groupKey: string;
-  requestType: "access" | "deletion";
+  request: PrivacyRequest;
   messageId?: string;
 }
 
@@ -12,8 +13,8 @@ export function isGdprSendRecovery(
   return Boolean(
     pending
     && groupKey
-    && pending.groupKey === groupKey
-    && pending.requestType === requestType,
+    && pending.request.companyKey === groupKey
+    && pending.request.requestType === requestType,
   );
 }
 

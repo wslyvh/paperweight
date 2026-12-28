@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import { initSchema } from "../src/main/db";
 import { emailToFileKey } from "../src/main/credentials";
 
-export const SMOKE_TEST_EMAIL = "smoke-test@paperweight.test";
+const SMOKE_TEST_EMAIL = "smoke-test@paperweight.test";
 
 const userDataDir = process.argv[2];
 const replace = process.argv.includes("--replace");

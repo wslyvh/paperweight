@@ -10,7 +10,8 @@ vi.mock("../utils/log", () => ({
 // load. What it decides — body selection, type, unsubscribe — is covered by the
 // analysis vitest suite. What matters here is the handoff: which inputs the
 // provider builds out of a raw IMAP message, so the mock records them.
-vi.mock("@paperweight/analysis", () => ({
+vi.mock("@paperweight/analysis", async () => ({
+  ...await import("../../../analysis/src/delivery-status"),
   analyzeMessage: vi.fn(),
 }));
 
@@ -188,5 +189,21 @@ describe("parseImapMessage — what the engine is handed", () => {
       "imap-",
     );
     expect(msg?.bodyTruncated).toBeUndefined();
+  });
+});
+
+it("retains a machine-readable bounce independently from the displayed body", async () => {
+  mockAnalyze.mockResolvedValue(ANALYSIS);
+  const source = Buffer.from([
+    "From: postmaster@mail.example", "To: me@mail.example",
+    'Content-Type: multipart/report; report-type=delivery-status; boundary="notice"',
+    "", "--notice", "Content-Type: text/plain", "", "Delivery failed.",
+    "--notice", "Content-Type: message/delivery-status", "",
+    "Final-Recipient: rfc822; privacy@shop.example", "Action: failed", "Status: 5.1.1",
+    "", "--notice", "Content-Type: text/rfc822-headers", "", "Message-ID: <request@mail.example>",
+    "", "--notice--",
+  ].join("\r\n"));
+  expect((await parseImapMessage({ uid: 123, source }, "imap-"))?.deliveryFailure).toEqual({
+    recipient: "privacy@shop.example", originalId: "<request@mail.example>",
   });
 });

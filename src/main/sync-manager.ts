@@ -354,10 +354,14 @@ function startWorker(key: string, mode: WorkerMode, credentials: StoredCredentia
 }
 
 async function startSync(email: string) {
-  if (workers.has(email) || pendingStarts.has(email)) return;
+  const running = workers.get(email);
+  if (pendingStarts.has(email) || (running && workerModes.get(running) === "sync")) return;
   const request = {};
   pendingStarts.set(email, request);
   try {
+    // A long offline startup pass must not swallow the scheduled refresh.
+    if (running) await new Promise<void>(resolve => running.once("exit", () => resolve()));
+    if (pendingStarts.get(email) !== request) return;
     const credentials = await loadCredentials(email);
     if (pendingStarts.get(email) === request && credentials) {
       startWorker(email, "sync", credentials);
@@ -389,7 +393,11 @@ export async function startAllSyncs(): Promise<void> {
   if (generation !== startsGeneration) return;
 
   // Missing credentials must not prevent a local, already-marked analysis pass.
-  for (const account of ordered) {
+  startPendingAnalysis();
+}
+
+export function startPendingAnalysis(): void {
+  for (const account of listAccounts()) {
     if (
       !workers.has(account.email)
       && accountNeedsAnalysis(account.email)

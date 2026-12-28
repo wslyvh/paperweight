@@ -17,7 +17,7 @@ import type { Signal } from "../types";
 // per-language stems and labels live in the lexicons; this only supplies the
 // separator/structure and the language-agnostic assembly.
 const alt = (fragments: RegExp[]): string => fragments.map((f) => f.source).join("|");
-const REFERENCE_PREFIX = new RegExp(
+export const REFERENCE_PREFIX = new RegExp(
   `\\b(?:${alt(REFERENCE_CODE_STEMS)})[-\\s]?(?:${alt(REFERENCE_CODE_LABELS)})\\s*[:#]?\\s+`,
   "gi",
 );

@@ -13,7 +13,7 @@ vi.mock("electron", () => ({
   session: { defaultSession: { clearData: mocks.clearData } },
 }));
 vi.mock("../sync-manager", () => ({ stopAllSyncs: mocks.stop }));
-vi.mock("./settings", () => ({ applyAutoLaunch: mocks.autoLaunch }));
+vi.mock("./autoLaunch", () => ({ saveLaunchSettings: mocks.autoLaunch }));
 vi.mock("../credentials", () => ({ getActiveEmail: () => { throw new Error("Database is unreadable"); } }));
 vi.mock("../db", () => ({ wipeDatabase: mocks.wipeDatabase }));
 vi.mock("../globalDb", () => ({ wipeGlobalDatabase: mocks.wipeGlobalDatabase }));
@@ -46,7 +46,7 @@ afterEach(() => {
 it("stops sync, disables autostart, clears session data and deletes saved app data and logs", async () => {
   await requestFactoryReset();
   expect(mocks.stop).toHaveBeenCalledOnce();
-  expect(mocks.autoLaunch).toHaveBeenCalledWith(false, false);
+  expect(mocks.autoLaunch).toHaveBeenCalledWith(false);
   expect(mocks.clearData).toHaveBeenCalledOnce();
   expect(mocks.wipeDatabase).toHaveBeenCalledOnce();
   expect(mocks.wipeGlobalDatabase).toHaveBeenCalledOnce();
@@ -54,6 +54,13 @@ it("stops sync, disables autostart, clears session data and deletes saved app da
   expect(fs.readdirSync(mocks.paths.logs)).toEqual([]);
   fs.appendFileSync(join(mocks.paths.logs, "main.log"), "new session activity");
   expect(fs.existsSync(join(directory, "outside.txt"))).toBe(true);
+});
+
+it("still deletes personal data when the OS refuses login item removal", async () => {
+  mocks.autoLaunch.mockImplementationOnce(() => { throw new Error("Permission denied"); });
+  await requestFactoryReset();
+  expect(mocks.clearData).toHaveBeenCalledOnce();
+  expect(fs.readdirSync(mocks.paths.userData)).toEqual([]);
 });
 
 it("reports deletion failures without a startup marker, and allows another wipe attempt", async () => {

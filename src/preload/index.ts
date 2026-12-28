@@ -69,9 +69,6 @@ const api: ElectronAPI = {
     return () => ipcRenderer.removeListener(IPC.syncProgress, handler);
   },
 
-  markVendorUnsubscribed: (vendorId) =>
-    ipcRenderer.invoke(IPC.markVendorUnsubscribed, vendorId),
-
   markListUnsubscribed: (vendorId, url) =>
     ipcRenderer.invoke(IPC.markListUnsubscribed, vendorId, url),
 
@@ -94,15 +91,6 @@ const api: ElectronAPI = {
 
   getMessageDetail: (messageId) =>
     ipcRenderer.invoke(IPC.getMessageDetail, messageId),
-
-  trashMessage: (messageId) =>
-    ipcRenderer.invoke(IPC.trashMessage, messageId),
-
-  markMessageAsSpam: (messageId) =>
-    ipcRenderer.invoke(IPC.markMessageAsSpam, messageId),
-
-  markMessageAsRead: (messageId, isRead) =>
-    ipcRenderer.invoke(IPC.markMessageAsRead, messageId, isRead),
 
   getEmailConnection: () => ipcRenderer.invoke(IPC.getEmailConnection),
 
@@ -133,8 +121,6 @@ const api: ElectronAPI = {
     ipcRenderer.invoke(IPC.reportSpamVendor, vendorId),
 
   getImpactStats: () => ipcRenderer.invoke(IPC.getImpactStats),
-
-  getRiskCounts: () => ipcRenderer.invoke(IPC.getRiskCounts),
 
   getActivityLog: (limit, offset) =>
     ipcRenderer.invoke(IPC.getActivityLog, limit, offset),
@@ -177,27 +163,8 @@ const api: ElectronAPI = {
   sendEmail: (to, subject, body, inReplyTo) =>
     ipcRenderer.invoke(IPC.sendEmail, to, subject, body, inReplyTo),
 
-  sendPrivacyRequest: (
-    vendorId,
-    companyKey,
-    requestType,
-    recipientOverride,
-    accountIdentifier,
-    languageOverride,
-    sentMessageId,
-    recordOnly,
-  ) =>
-    ipcRenderer.invoke(
-      IPC.sendPrivacyRequest,
-      vendorId,
-      companyKey,
-      requestType,
-      recipientOverride,
-      accountIdentifier,
-      languageOverride,
-      sentMessageId,
-      recordOnly,
-    ),
+  requestDefaults: (id, key, type) => ipcRenderer.invoke(IPC.requestDefaults, id, key, type),
+  sendPrivacyRequest: (request, recovery) => ipcRenderer.invoke(IPC.sendPrivacyRequest, request, recovery),
 
   sendCaseMessage: (caseId, action, recordOnly, sentMessageId) =>
     ipcRenderer.invoke(IPC.sendCaseMessage, caseId, action, recordOnly, sentMessageId),
@@ -213,9 +180,6 @@ const api: ElectronAPI = {
   reopenGdprCase: (id) => ipcRenderer.invoke(IPC.reopenGdprCase, id),
 
   escalateGdprCase: (id) => ipcRenderer.invoke(IPC.escalateGdprCase, id),
-
-  addGdprCaseEvent: (caseId, actionType, details) =>
-    ipcRenderer.invoke(IPC.addGdprCaseEvent, caseId, actionType, details),
 
   getGdprCaseReplies: (caseId) =>
     ipcRenderer.invoke(IPC.getGdprCaseReplies, caseId),

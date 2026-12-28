@@ -14,7 +14,7 @@ function defaultGlobalDbPath(): string {
   return join(app.getPath("userData"), "global.db");
 }
 
-export function getGlobalDbPath(): string {
+function getGlobalDbPath(): string {
   return configuredPath ?? defaultGlobalDbPath();
 }
 

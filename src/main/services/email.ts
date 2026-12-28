@@ -4,6 +4,7 @@ import { actionLog } from "../utils/log";
 
 export interface SendEmailResult {
   success: boolean;
+  mailboxUnavailable?: boolean;
   error?: string;
   messageId?: string;
 }
@@ -15,17 +16,16 @@ export async function sendEmail(
   inReplyTo?: string,
 ): Promise<SendEmailResult> {
   await requirePro();
-  const recipientDomain = to.split("@")[1] || "unknown";
   try {
     const provider = await getProvider();
-    actionLog.info(`Sending email via ${provider.type} to <${recipientDomain}>`);
     const messageId = await provider.sendEmail(to, subject, body, inReplyTo);
     return { success: true, messageId };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const details = error instanceof Error ? error.stack || message : message;
-    // SMTP rejection replies can echo the recipient supplied to sendEmail.
-    actionLog.error(`Send email via <${recipientDomain}> failed: ${details.split(to).join("[recipient]")}`);
-    return { success: false, error: message };
+    // Provider errors can contain addresses, message bodies or credentials.
+    const code = (error as { code?: string } | null)?.code;
+    const mailboxUnavailable = ["EAUTH", "ECONNECTION", "ECONNREFUSED", "ENOTFOUND", "EDNS"].includes(code ?? "")
+      || (error instanceof Error && /\b401\b|invalid_grant|no .*credentials|no smtp|access token|sender address|fetch failed/i.test(error.message));
+    actionLog.error("Email sending failed");
+    return { success: false, error: "Could not send email", mailboxUnavailable };
   }
 }

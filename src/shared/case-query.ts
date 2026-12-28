@@ -25,7 +25,7 @@ export function queryCaseSummaries(
 ): CaseQueryResult {
   let result = cases;
   if (query.status === "needs_attention") {
-    result = result.filter((item) => item.status === "active" && item.nextAction);
+    result = result.filter((item) => item.status === "active" && (item.nextAction || item.deliveryFailed));
   } else if (query.status) {
     result = result.filter((item) => item.status === query.status);
   }

@@ -4,12 +4,12 @@ import { IPC } from "@shared/ipc";
 import { isLicenseKey, isString } from "@shared/validation";
 import {
   activateLicense,
-  applyAutoLaunch,
   deleteLicense,
   getLicenseStatus,
   getMcpSetup,
   requirePro,
 } from "../services/settings";
+import { saveLaunchSettings } from "../services/autoLaunch";
 import { saveSetting } from "../services/settings";
 import { getGlobalSetting, saveGlobalSetting } from "../services/globalSettings";
 import { buildAppSettings } from "../services/appSettings";
@@ -51,22 +51,15 @@ export function registerSettingsHandlers(): void {
         "confirmAgentUnmask",
       ].includes(key))
       .join(", ");
-    if (changedKeys) dataLog.info(`Settings saved: ${changedKeys}`);
 
-    if (s.autoLaunch !== undefined) {
-      if (typeof s.autoLaunch !== "boolean") throw new Error("Invalid autoLaunch");
-      saveGlobalSetting("autoLaunch", s.autoLaunch);
+    if (s.launchMinimized !== undefined && typeof s.launchMinimized !== "boolean") {
+      throw new Error("Invalid launchMinimized");
     }
-
-    if (s.launchMinimized !== undefined) {
-      if (typeof s.launchMinimized !== "boolean") throw new Error("Invalid launchMinimized");
-      saveGlobalSetting("launchMinimized", s.launchMinimized);
+    if (s.autoLaunch !== undefined && typeof s.autoLaunch !== "boolean") {
+      throw new Error("Invalid autoLaunch");
     }
-
     if (s.autoLaunch !== undefined || s.launchMinimized !== undefined) {
-      const autoLaunch = getGlobalSetting("autoLaunch") ?? false;
-      const minimized = getGlobalSetting("launchMinimized") ?? false;
-      applyAutoLaunch(autoLaunch, minimized);
+      saveLaunchSettings(s.autoLaunch, s.launchMinimized);
     }
 
     if (s.userName !== undefined) {
@@ -127,6 +120,7 @@ export function registerSettingsHandlers(): void {
       saveGlobalSetting("agentMaskPersonalData", s.agentMaskPersonalData);
       dataLog.info(`Agent personal-data masking: ${s.agentMaskPersonalData ? "on" : "off"}`);
     }
+    if (changedKeys) dataLog.info(`Settings saved: ${changedKeys}`);
   });
 
   handle(IPC.getMcpSetup, () => getMcpSetup());

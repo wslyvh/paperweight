@@ -1,7 +1,9 @@
+import type { PrivacyRequest } from "../types";
 import type { EmailTemplate } from "./types";
 
-export const EMAIL_TEMPLATES: Record<string, EmailTemplate> = {
+const EMAIL_TEMPLATES: Record<string, EmailTemplate> = {
   en: {
+    phoneLabel: "Phone number ending in",
     accountRefLabel: "Account reference",
     deletionSubject: "Personal Data Deletion Request",
     deletion: `To whom it may concern,
@@ -62,6 +64,7 @@ Best regards,
 %NAME%`,
   },
   nl: {
+    phoneLabel: "Telefoonnummer eindigend op",
     accountRefLabel: "Accountreferentie",
     deletionSubject: "Verzoek tot verwijdering van persoonsgegevens",
     deletion: `Geachte heer/mevrouw,
@@ -118,6 +121,7 @@ Met vriendelijke groet,
 %NAME%`,
   },
   de: {
+    phoneLabel: "Telefonnummer endet auf",
     accountRefLabel: "Kontoreferenz",
     deletionSubject: "Antrag auf Löschung personenbezogener Daten",
     deletion: `Sehr geehrte Damen und Herren,
@@ -174,6 +178,7 @@ Mit freundlichen Grüßen,
 %NAME%`,
   },
   fr: {
+    phoneLabel: "Numéro de téléphone se terminant par",
     accountRefLabel: "Référence de compte",
     deletionSubject: "Demande de suppression de données personnelles",
     deletion: `Madame, Monsieur,
@@ -230,6 +235,7 @@ Cordialement,
 %NAME%`,
   },
   es: {
+    phoneLabel: "Teléfono terminado en",
     accountRefLabel: "Referencia de cuenta",
     deletionSubject: "Solicitud de eliminación de datos personales",
     deletion: `Estimado/a señor/a,
@@ -286,6 +292,7 @@ Atentamente,
 %NAME%`,
   },
   it: {
+    phoneLabel: "Numero di telefono che termina con",
     accountRefLabel: "Riferimento account",
     deletionSubject: "Richiesta di cancellazione dei dati personali",
     deletion: `Gentile Signore/Signora,
@@ -342,6 +349,7 @@ Cordiali saluti,
 %NAME%`,
   },
   pt: {
+    phoneLabel: "Telefone terminado em",
     accountRefLabel: "Referência de conta",
     deletionSubject: "Pedido de eliminação de dados pessoais",
     deletion: `Exmo./Exma. Senhor/Senhora,
@@ -399,57 +407,20 @@ Com os melhores cumprimentos,
   },
 };
 
-export function applyTemplate(
-  template: string,
-  userEmail: string,
-  accountIdentifier?: string,
-  accountRefLabel = "Account reference",
-  userName?: string,
-) {
+function applyTemplate(template: string, email: string, name?: string) {
   return template
-    .replace(/%EMAIL%/g, userEmail)
-    .replace(
-      "%ACCOUNT_REF%",
-      accountIdentifier ? `\n- ${accountRefLabel}: ${accountIdentifier}` : "",
-    )
-    .replace("%NAME%", userName?.trim() || userEmail);
+    .replace(/%EMAIL%/g, () => email)
+    .replace("%NAME%", () => name?.trim() || email);
 }
 
-export function buildDeletionEmail(
-  userEmail: string,
-  accountIdentifier?: string,
-  lang = "en",
-  userName?: string,
-) {
-  const t = EMAIL_TEMPLATES[lang] ?? EMAIL_TEMPLATES.en;
+export function buildRequestEmail(request: PrivacyRequest) {
+  const { language, requestType, requester, userName, reference, phoneSuffix } = request;
+  const t = EMAIL_TEMPLATES[language] ?? EMAIL_TEMPLATES.en;
+  const identifiers = (reference ? `\n- ${t.accountRefLabel}: ${reference}` : "")
+    + (phoneSuffix ? `\n- ${t.phoneLabel}: ${phoneSuffix}` : "");
   return {
-    subject: t.deletionSubject,
-    body: applyTemplate(
-      t.deletion,
-      userEmail,
-      accountIdentifier,
-      t.accountRefLabel,
-      userName,
-    ),
-  };
-}
-
-export function buildAccessEmail(
-  userEmail: string,
-  accountIdentifier?: string,
-  lang = "en",
-  userName?: string,
-) {
-  const t = EMAIL_TEMPLATES[lang] ?? EMAIL_TEMPLATES.en;
-  return {
-    subject: t.accessSubject,
-    body: applyTemplate(
-      t.access,
-      userEmail,
-      accountIdentifier,
-      t.accountRefLabel,
-      userName,
-    ),
+    subject: requestType === "access" ? t.accessSubject : t.deletionSubject,
+    body: applyTemplate(t[requestType], requester, userName).replace("%ACCOUNT_REF%", () => identifiers),
   };
 }
 
@@ -469,7 +440,7 @@ function buildCaseFollowupEmail(
     originalSubject ?? (requestType === "access" ? t.accessSubject : t.deletionSubject);
   return {
     subject: `Re: ${subject}`,
-    body: applyTemplate(t[template], userEmail, undefined, t.accountRefLabel, userName).replace(
+    body: applyTemplate(t[template], userEmail, userName).replace(
       "%DATE%",
       new Date(sentAt).toLocaleDateString(lang),
     ),

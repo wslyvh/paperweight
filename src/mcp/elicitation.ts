@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-export type ApprovalResult =
+type ApprovalResult =
   | "confirmed"
   | "declined"
   | "cancelled"
@@ -143,12 +143,4 @@ export async function requestOutboundEmailApproval(
   });
   if (resolved.kind === "input_required") throw new UserInputRequired(resolved.result);
   return resolved.kind;
-}
-
-export function approvalStatus(
-  result: Exclude<ApprovalResult, "confirmed">,
-): "declined" | "cancelled" | "approval_unavailable" {
-  if (result === "cancelled") return "cancelled";
-  if (result === "unavailable") return "approval_unavailable";
-  return "declined";
 }

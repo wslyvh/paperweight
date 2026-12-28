@@ -12,6 +12,7 @@ import {
 // account's Cases tab so the two never drift.
 export function CaseStatusBadge({ item }: { item: GdprCaseSummary }) {
   if (item.status === "active") {
+    if (item.deliveryFailed) return <span className="badge badge-xs badge-error badge-soft">Delivery failed</span>;
     if (!item.nextAction) return null;
     return (
       <span className={`badge badge-xs badge-soft shrink-0 ${CASE_ACTION_BADGES[item.nextAction]}`}>

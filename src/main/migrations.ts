@@ -285,17 +285,22 @@ export function migrateMessages(d: Database.Database): void {
     ["body_state", "body_state TEXT NOT NULL DEFAULT 'missing'"],
     ["analysis_version", "analysis_version TEXT"],
     ["received_address", "received_address TEXT"],
+    ["account_reference", "account_reference TEXT"],
+    ["transaction_reference", "transaction_reference TEXT"],
   ];
   for (const [name, ddl] of additions) {
     if (!cols.has(name)) d.exec(`ALTER TABLE messages ADD COLUMN ${ddl}`);
   }
 }
 
-/** Schema migration — last_viewed_at on gdpr_cases, tracks unseen-reply state. */
+/** Track unseen replies and the account address used for the original request. */
 export function migrateGdprCases(d: Database.Database): void {
   const caseCols = new Set(
     (d.pragma("table_info(gdpr_cases)") as Array<{ name: string }>).map((c) => c.name),
   );
+  if (!caseCols.has("requester_email")) {
+    d.exec("ALTER TABLE gdpr_cases ADD COLUMN requester_email TEXT");
+  }
   if (!caseCols.has("last_viewed_at")) {
     d.exec("ALTER TABLE gdpr_cases ADD COLUMN last_viewed_at INTEGER");
   }

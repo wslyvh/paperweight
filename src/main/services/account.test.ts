@@ -55,9 +55,8 @@ vi.mock("./settings", () => ({ requirePro: mockRequirePro,
   addWhitelistEntry: vi.fn(),
   getSetting: vi.fn(),
   saveSetting: vi.fn(),
-  applyAutoLaunch: vi.fn(),
 }));
-vi.mock("./globalSettings", () => ({ saveGlobalSetting: vi.fn() }));
+vi.mock("./autoLaunch", () => ({ enableFirstAccountLaunch: vi.fn() }));
 vi.mock("./stats", () => ({ getDashboardStats: vi.fn() }));
 vi.mock("./sync", () => ({ getSyncState: vi.fn() }));
 vi.mock("./messages", () => ({
@@ -88,9 +87,6 @@ import {
   startMicrosoftAuthAndRecordAccount,
   saveImapConfigAndRecordAccount,
   trashVendorMessages,
-  trashMessage,
-  markMessageAsSpam,
-  markMessageAsRead,
   spamVendorMessages,
 } from "./account";
 import {
@@ -343,13 +339,8 @@ describe("Free account creation and cleanup", () => {
     expect(mockRegisterAccount).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["trash", () => trashMessage("message-1")],
-    ["spam", () => markMessageAsSpam("message-1")],
-    ["mark read", () => markMessageAsRead("message-1", true)],
-    ["bulk spam", () => spamVendorMessages(1)],
-  ])("blocks direct %s before contacting a provider", async (_name, action) => {
-    await expect(action()).rejects.toThrow("Pro required");
+  it("blocks bulk spam before contacting a provider", async () => {
+    await expect(spamVendorMessages(1)).rejects.toThrow("Pro required");
     expect(mockGetProvider).not.toHaveBeenCalled();
   });
 

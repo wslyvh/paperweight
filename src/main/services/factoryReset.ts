@@ -5,12 +5,18 @@ import { stopAllSyncs } from "../sync-manager";
 import { setDatabaseKey } from "../databaseEncryption";
 import { wipeDatabase } from "../db";
 import { wipeGlobalDatabase } from "../globalDb";
-import { applyAutoLaunch } from "./settings";
+import { appLog } from "../utils/log";
+import { saveLaunchSettings } from "./autoLaunch";
 
 export async function requestFactoryReset(): Promise<void> {
   const { app, session } = getElectron();
   await stopAllSyncs();
-  if (!process.env.PAPERWEIGHT_SEED) applyAutoLaunch(false, false);
+  try {
+    saveLaunchSettings(false);
+  } catch {
+    // OS startup permissions must never prevent local data deletion.
+    appLog.warn("Could not remove launch at login during factory reset");
+  }
 
   // Let Chromium clear its own live session files instead of deleting locked
   // directories underneath it. Failures use the existing Settings error flow.

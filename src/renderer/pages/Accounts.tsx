@@ -1,11 +1,14 @@
+import { VENDOR_SORT_OPTIONS, vendorSort } from "../utils/vendorSort";
+import BulkActionBar from "../components/BulkActionBar";
 import { useActionAccess } from "../context/LicenseContext";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router";
 import type { Vendor, VendorQuery } from "@shared/types";
 import { PII_LABELS, PII_TYPES } from "@shared/pii-query";
 import { RISK_CATEGORIES } from "@shared/vendor-risk";
-import { BadgeCheck, ChevronRight, ChevronLeft, ArrowUpDown, SlidersHorizontal, Check, IdCard } from "lucide-react";
+import { BadgeCheck, ChevronRight, ChevronLeft, ArrowUpDown, SlidersHorizontal, Check, IdCard, FileSearch, Trash2 } from "lucide-react";
 import { getActivitySignal, ACTIVITY_BADGE } from "../utils/signals";
+import BulkRequests from "../components/BulkRequests";
 import ActionModal from "../components/ActionModal";
 import FilterGroup from "../components/FilterGroup";
 
@@ -21,10 +24,7 @@ const CATEGORY_LABELS = CATEGORY_OPTIONS.map((c) => `${RISK_CATEGORIES[c].icon} 
 
 const SORT_OPTIONS = [
   { value: "risk", label: "Risk" },
-  { value: "message_count", label: "Most emails" },
-  { value: "last_seen", label: "Latest" },
-  { value: "last_seen_asc", label: "Oldest" },
-  { value: "name", label: "Name" },
+  ...VENDOR_SORT_OPTIONS,
 ];
 
 interface Preset {
@@ -80,6 +80,11 @@ export default function Accounts() {
   const initialPreset = restore ? undefined : presets.find((p) => p.id === locState?.preset);
 
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [batch, setBatch] = useState<{ type: "access" | "deletion"; vendors: Vendor[] }>();
+  function startBatch(type: "access" | "deletion") {
+    if (allowAction("execute")) setBatch({ type, vendors: vendors.filter(v => selected.has(v.id)) });
+  }
   const [total, setTotal] = useState(0);
   const [modal, setModal] = useState<AccountModal | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
@@ -243,12 +248,10 @@ export default function Accounts() {
   }
 
   const currentQuery = useMemo((): VendorQuery => {
-    const actualSortBy = sortBy === "last_seen_asc" ? "last_seen" : sortBy;
     return {
       page,
       limit,
-      sortBy: actualSortBy,
-      sortDir: sortBy === "name" || sortBy === "last_seen_asc" || sortBy === "risk" ? "ASC" : "DESC",
+      ...vendorSort(sortBy),
       filter: "accounts",
       search: search || undefined,
       risk: riskFilter || undefined,
@@ -265,6 +268,7 @@ export default function Accounts() {
   const fetchVendors = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     const data = await window.api.queryVendors(currentQuery);
+    if (!silent) setSelected(new Set());
     setVendors(data.vendors);
     setTotal(data.total);
     setLoading(false);
@@ -327,7 +331,7 @@ export default function Accounts() {
 
         {/* Sort dropdown */}
         <div className="relative" ref={sortRef}>
-          <button className="btn btn-sm btn-ghost btn-circle" onClick={() => setShowSort(s => !s)}>
+          <button aria-label="Sort" className="btn btn-sm btn-ghost btn-circle" onClick={() => setShowSort(s => !s)}>
             <ArrowUpDown className="w-4 h-4" />
           </button>
           {showSort && (
@@ -454,7 +458,14 @@ export default function Accounts() {
         </div>
       ) : (
         <>
+          {batch && <BulkRequests {...batch} onClose={() => { setBatch(undefined); setSelected(new Set()); }} />}
           <div className="space-y-2">
+            <BulkActionBar className="border-l-4 border-transparent" eligible={vendors} selected={selected} onSelect={setSelected}
+              actions={[
+                { label: "Request access", icon: FileSearch, onClick: () => startBatch("access") },
+                { label: "Request deletion", icon: Trash2, onClick: () => startBatch("deletion") },
+              ]}
+            />
             {vendors.map((vendor) => {
               const displayName = vendor.name || vendor.root_domain || "Unknown";
               const computedRisk = vendor.risk_level ?? "unknown";
@@ -481,6 +492,14 @@ export default function Accounts() {
                     }}
                   >
                     <div className="flex items-center gap-3 w-full">
+                      <input type="checkbox" className="checkbox checkbox-sm shrink-0" aria-label={`Select ${displayName}`}
+                        checked={selected.has(vendor.id)} onClick={e => e.stopPropagation()}
+                        onChange={e => {
+                          const next = new Set(selected);
+                          if (e.target.checked) next.add(vendor.id);
+                          else next.delete(vendor.id);
+                          setSelected(next);
+                        }} />
                       {/* Name + count */}
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="font-medium truncate">{displayName}</span>

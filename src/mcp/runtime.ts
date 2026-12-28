@@ -123,7 +123,7 @@ export function getSelectedMailbox(): string {
   return emailToFileKey(getRuntime().selectedMailbox);
 }
 
-export function getSelectedMailboxEmail(): string {
+function getSelectedMailboxEmail(): string {
   return getRuntime().selectedMailbox;
 }
 

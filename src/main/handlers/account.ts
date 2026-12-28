@@ -16,9 +16,6 @@ import {
   startGmailAuthAndRecordAccount,
   startMicrosoftAuthAndRecordAccount,
   updateServerConfig,
-  trashMessage,
-  markMessageAsSpam,
-  markMessageAsRead,
   trashVendorMessages,
   spamVendorMessages,
   ensureAccountSettingsInDb,
@@ -240,25 +237,6 @@ export function registerAccountHandlers(): void {
   });
 
   // --- Email actions ---
-
-  handle(IPC.trashMessage, (_event, messageId: unknown) => {
-    if (!isString(messageId)) throw new Error("Invalid message ID");
-    return trashMessage(messageId);
-  });
-
-  handle(IPC.markMessageAsSpam, (_event, messageId: unknown) => {
-    if (!isString(messageId)) throw new Error("Invalid message ID");
-    return markMessageAsSpam(messageId);
-  });
-
-  handle(
-    IPC.markMessageAsRead,
-    (_event, messageId: unknown, isRead: unknown) => {
-      if (!isString(messageId)) throw new Error("Invalid message ID");
-      if (typeof isRead !== "boolean") throw new Error("Invalid isRead flag");
-      return markMessageAsRead(messageId, isRead);
-    }
-  );
 
   handle(IPC.trashVendorMessages, (_event, vendorId: unknown, types: unknown) => {
     if (typeof vendorId !== "number") throw new Error("Invalid vendor id");

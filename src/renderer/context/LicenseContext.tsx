@@ -7,7 +7,7 @@ import ActionModal from "../components/ActionModal";
 
 const PRICING_URL = `${APP_CONFIG.WEBSITE}/pricing`;
 
-export const PRO_UPGRADE_HEADLINE = "Clean up what you've found";
+const PRO_UPGRADE_HEADLINE = "Clean up what you've found";
 export const PRO_UPGRADE_BODY =
   "Paperweight Free gives you the full picture. Pro lets you act on it: unsubscribe, remove unwanted mail, send privacy requests, use multiple accounts, and connect MCP agents.";
 

@@ -10,7 +10,7 @@ export function isIntInRange(value: unknown, min: number, max: number): value is
   return isNumber(value) && Number.isInteger(value) && value >= min && value <= max;
 }
 
-export function isEmail(value: unknown): value is string {
+function isEmail(value: unknown): value is string {
   return isString(value) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 

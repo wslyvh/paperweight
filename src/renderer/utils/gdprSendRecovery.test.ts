@@ -6,8 +6,10 @@ import {
 } from "./gdprSendRecovery";
 
 const pendingA: GdprSendRecovery = {
-  groupKey: "company-a.example",
-  requestType: "access",
+  request: {
+    vendorId: 1, companyKey: "company-a.example", requestType: "access",
+    requester: "me@example.test", recipient: "info@company-a.example", userName: "", language: "en",
+  },
   messageId: "sent-id",
 };
 

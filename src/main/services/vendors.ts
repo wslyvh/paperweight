@@ -22,6 +22,7 @@ import type {
   Vendor,
   VendorQuery,
   VendorDetail,
+  CompanyRelationship,
   VendorStatus,
   Message,
   RiskLevel,
@@ -120,27 +121,30 @@ const VOLUME_RANGES: Record<string, [number, number | null]> = {
   high:   [101, null],
 };
 
-function findCompanyByDomain(rootDomain: string): {
-  slug: string;
-  name: string;
-} | undefined {
+type DirectoryEntry = Pick<Company, "slug" | "name">;
+
+// The bundled catalogue is fixed for the life of a database connection.
+// A shared domain cannot identify which company owns a user's account.
+const directories = new WeakMap<object, Map<string, DirectoryEntry | null>>();
+
+function findCompanyByDomain(domain: string): DirectoryEntry | undefined {
   const d = getDb();
-  const attached = d
-    .prepare("SELECT name FROM pragma_database_list WHERE name = 'companies'")
-    .get();
-  if (!attached) return undefined;
-
-  const row = d
-    .prepare(
-      `SELECT slug, name FROM companies.companies
-       WHERE ',' || COALESCE(domains,'') || ',' LIKE '%,' || ? || ',%'
-       LIMIT 1`
-    )
-    .get(rootDomain) as
-    | { slug: string; name: string }
-    | undefined;
-
-  return row;
+  let directory = directories.get(d);
+  if (!directory) {
+    if (!d.prepare("SELECT 1 FROM pragma_database_list WHERE name = 'companies'").get()) return;
+    directory = new Map();
+    const rows = d.prepare("SELECT slug, name, domains FROM companies.companies WHERE domains IS NOT NULL")
+      .iterate() as Iterable<DirectoryEntry & { domains: string }>;
+    for (const { slug, name, domains } of rows) {
+      for (const key of new Set(domains.toLowerCase().split(","))) {
+        if (key && !PERSONAL_DOMAINS.includes(key)) {
+          directory.set(key, directory.has(key) ? null : { slug, name });
+        }
+      }
+    }
+    directories.set(d, directory);
+  }
+  return directory.get(domain.toLowerCase()) ?? undefined;
 }
 
 function inferVendorName(rootDomain: string): string {
@@ -330,43 +334,16 @@ export function matchVendorCompanies() {
     return;
   }
 
-  const vendors = d
-    .prepare("SELECT id, root_domain, name FROM vendors WHERE company_slug IS NULL AND root_domain IS NOT NULL")
-    .all() as Array<{ id: number; root_domain: string; name: string }>;
-
-  if (vendors.length === 0) return;
-
-  const domainMatchStmt = d.prepare(
-    `SELECT slug FROM companies.companies
-     WHERE ',' || COALESCE(domains,'') || ',' LIKE '%,' || ? || ',%'
-     LIMIT 1`
-  );
-  const nameMatchStmt = d.prepare(
-    `SELECT slug FROM companies.companies
-     WHERE name LIKE '%' || ? || '%' OR runs LIKE '%' || ? || '%'
-     LIMIT 1`
-  );
-  const updateStmt = d.prepare("UPDATE vendors SET company_slug = ? WHERE id = ?");
-
-  let matched = 0;
-  for (const v of vendors) {
-    if (PERSONAL_DOMAINS.includes(v.root_domain)) continue;
-
-    const domainRow = domainMatchStmt.get(v.root_domain) as { slug: string } | undefined;
-    if (domainRow) {
-      updateStmt.run(domainRow.slug, v.id);
-      matched++;
-      continue;
+  // Reconcile legacy name matches too.
+  const vendors = d.prepare("SELECT id, root_domain, company_slug FROM vendors WHERE root_domain IS NOT NULL")
+    .all() as Array<{ id: number; root_domain: string; company_slug: string | null }>;
+  const update = d.prepare("UPDATE vendors SET company_slug = ? WHERE id = ?");
+  d.transaction(() => {
+    for (const vendor of vendors) {
+      const slug = findCompanyByDomain(vendor.root_domain)?.slug ?? null;
+      if (slug !== vendor.company_slug) update.run(slug, vendor.id);
     }
-
-    if (v.name && v.name.length >= 3) {
-      const nameRow = nameMatchStmt.get(v.name, v.name) as { slug: string } | undefined;
-      if (nameRow) {
-        updateStmt.run(nameRow.slug, v.id);
-        matched++;
-      }
-    }
-  }
+  })();
 }
 
 const RISK_PRIORITY: Record<string, number> = { high: 3, medium: 2, low: 1 };
@@ -727,7 +704,38 @@ export function updateVendor(
   d.prepare(`UPDATE vendors SET ${sets.join(", ")} WHERE id = ?`).run(...params);
 }
 
-export function getVendorDetail(groupKey: string): VendorDetail {
+export function getCompanyRelationship(vendorId: number): CompanyRelationship {
+  const db = getDb();
+  // References identify a specific account. Keep each alias separate.
+  type Reference = CompanyRelationship["references"][number];
+  const rows = db.prepare(
+    `SELECT received_address AS address, account_reference AS accountReference,
+            transaction_reference AS transactionReference
+     FROM messages
+     WHERE vendor_id = ? AND (account_reference IS NOT NULL OR transaction_reference IS NOT NULL)
+     ORDER BY date DESC, id DESC`,
+  ).iterate(vendorId) as Iterable<Reference>;
+  const byAddress = new Map<string | null, Reference>();
+  for (const row of rows) {
+    const current = byAddress.get(row.address) ?? { address: row.address };
+    current.accountReference ??= row.accountReference ?? undefined;
+    current.transactionReference ??= row.transactionReference ?? undefined;
+    byAddress.set(row.address, current);
+  }
+
+  // The company may have seen a confirmed phone on any of the user's aliases.
+  const phoneSuffix = db.prepare(
+    `SELECT substr(f.value_normalized, -3)
+     FROM messages m
+     JOIN pii_findings f ON f.message_id = m.id AND f.type = 'phone'
+     JOIN global.profile_phones p ON p.value_normalized = f.value_normalized
+     WHERE m.vendor_id = ?
+     ORDER BY m.date DESC, f.id DESC LIMIT 1`,
+  ).pluck().get(vendorId) as string | undefined;
+  return { references: [...byAddress.values()], phoneSuffix };
+}
+
+export function getRequestContact(groupKey: string) {
   const d = getDb();
 
   const raw = d
@@ -737,9 +745,9 @@ export function getVendorDetail(groupKey: string): VendorDetail {
           SELECT 1 FROM messages m WHERE m.vendor_id = vendors.id AND m.type = 'purchase' LIMIT 1
         ), 0) AS has_orders,
         ${COMPUTED_RISK_CASE} AS computed_risk
-       FROM vendors WHERE company_slug = ? OR root_domain = ?`
+       FROM vendors WHERE company_slug = ? OR root_domain = ? ORDER BY root_domain = ? DESC`
     )
-    .get(groupKey, groupKey) as Record<string, unknown> | undefined;
+    .get(groupKey, groupKey, groupKey) as Record<string, unknown> | undefined;
 
   if (!raw) throw new Error("Vendor not found");
   const vendor = toVendor(raw);
@@ -751,6 +759,52 @@ export function getVendorDetail(groupKey: string): VendorDetail {
     )
     .all(vendor.id) as Array<{ sender_email: string; sender_name?: string; message_count: number }>;
 
+  // Which of the user's addresses this vendor writes to. Most recent first:
+  // when a vendor has more than one, the latest is the one they hold now.
+  const receivedAddresses = d
+    .prepare(
+      `SELECT received_address AS address, COUNT(*) AS message_count, MAX(date) AS last_seen
+       FROM messages
+       WHERE vendor_id = ? AND received_address IS NOT NULL
+       GROUP BY received_address
+       ORDER BY last_seen DESC`,
+    )
+    .all(vendor.id) as VendorDetail["receivedAddresses"];
+
+  let company: Company | undefined;
+  if (vendor.company_slug && vendor.root_domain && findCompanyByDomain(vendor.root_domain)?.slug === vendor.company_slug) {
+    const row = d
+      .prepare(
+        "SELECT slug, name, address, web, webform, email, phone, categories, runs, comments, suggested_transport_medium FROM companies.companies WHERE slug = ?"
+      )
+      .get(vendor.company_slug) as Record<string, string | undefined> | undefined;
+    if (row) {
+      const parseJsonArray = (val?: string): string[] | undefined => {
+        if (!val) return undefined;
+        try { return JSON.parse(val); } catch { return undefined; }
+      };
+      company = {
+        slug: row.slug ?? "",
+        name: row.name ?? "",
+        address: row.address,
+        web: row.web,
+        webform: row.webform,
+        email: row.email,
+        phone: row.phone,
+        categories: parseJsonArray(row.categories),
+        runs: parseJsonArray(row.runs),
+        comments: parseJsonArray(row.comments),
+        suggested_transport_medium: row.suggested_transport_medium,
+      };
+    }
+  }
+
+  return { vendor, senders, receivedAddresses, company };
+}
+
+export function getVendorDetail(groupKey: string): VendorDetail {
+  const d = getDb();
+  const { vendor, senders, receivedAddresses, company } = getRequestContact(groupKey);
   const bulkMessages = d
     .prepare(
       `SELECT ${MESSAGE_COLUMNS} FROM messages WHERE vendor_id = ? AND type IN (${LIST_MAIL_TYPES_SQL}) ORDER BY date DESC LIMIT 50`
@@ -770,51 +824,6 @@ export function getVendorDetail(groupKey: string): VendorDetail {
   const allMessages = d
     .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE vendor_id = ? ORDER BY date DESC LIMIT 20`)
     .all(vendor.id) as Message[];
-
-  // Which of the user's addresses this vendor writes to. Most recent first:
-  // when a vendor has more than one, the latest is the one they hold now.
-  const receivedAddresses = d
-    .prepare(
-      `SELECT received_address AS address, COUNT(*) AS message_count, MAX(date) AS last_seen
-       FROM messages
-       WHERE vendor_id = ? AND received_address IS NOT NULL
-       GROUP BY received_address
-       ORDER BY last_seen DESC`,
-    )
-    .all(vendor.id) as VendorDetail["receivedAddresses"];
-
-  let company: Company | undefined;
-  if (vendor.company_slug) {
-    const attached = d
-      .prepare("SELECT name FROM pragma_database_list WHERE name = 'companies'")
-      .get();
-    if (attached) {
-      const row = d
-        .prepare(
-          "SELECT slug, name, address, web, webform, email, phone, categories, runs, comments, suggested_transport_medium FROM companies.companies WHERE slug = ?"
-        )
-        .get(vendor.company_slug) as Record<string, string | undefined> | undefined;
-      if (row) {
-        const parseJsonArray = (val?: string): string[] | undefined => {
-          if (!val) return undefined;
-          try { return JSON.parse(val); } catch { return undefined; }
-        };
-        company = {
-          slug: row.slug ?? "",
-          name: row.name ?? "",
-          address: row.address,
-          web: row.web,
-          webform: row.webform,
-          email: row.email,
-          phone: row.phone,
-          categories: parseJsonArray(row.categories),
-          runs: parseJsonArray(row.runs),
-          comments: parseJsonArray(row.comments),
-          suggested_transport_medium: row.suggested_transport_medium,
-        };
-      }
-    }
-  }
 
   let enrichedVendor = vendor;
   const breaches = getBreachLookup(d);
@@ -852,5 +861,5 @@ export function getVendorDetail(groupKey: string): VendorDetail {
     ...mapCaseActivityFields(r),
   }));
 
-  return { vendor: enrichedVendor, company, senders, bulkMessages, bulkMessageCount, accountMessages, allMessages, activityLog, receivedAddresses };
+  return { vendor: enrichedVendor, relationship: getCompanyRelationship(vendor.id), company, senders, bulkMessages, bulkMessageCount, accountMessages, allMessages, activityLog, receivedAddresses };
 }

@@ -1,4 +1,4 @@
-import type { Analysis } from "@paperweight/analysis";
+import type { Analysis, DeliveryFailure } from "@paperweight/analysis";
 
 export interface EmailMessage {
   id: string;
@@ -10,6 +10,7 @@ export interface EmailMessage {
   senderEmail: string;
   senderName: string;
   headersJson: string;
+  deliveryFailure?: DeliveryFailure;
   sizeBytes?: number;
   /**
    * The engine's verdict for this message: type, unsubscribe target/method,
@@ -61,7 +62,6 @@ export interface EmailProvider {
   // Write operations
   trashMessage(messageId: string): Promise<void>;
   markAsSpam(messageId: string): Promise<void>;
-  markAsRead(messageId: string, isRead: boolean): Promise<void>;
 
   // Send a plain-text email from the connected account. Resolves with the
   // sent mail's RFC Message-ID when the provider can determine it (used to

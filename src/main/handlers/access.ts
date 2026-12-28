@@ -5,13 +5,12 @@ import { getActiveEmail } from "../credentials";
 // Every mailbox mutation must stay on the account it started on. Global
 // settings, profile editing, account removal, and factory reset remain available.
 const mailboxWrites = new Set<string>([
-  IPC.markVendorUnsubscribed, IPC.markListUnsubscribed, IPC.markVendorReviewed,
+  IPC.markListUnsubscribed, IPC.markVendorReviewed,
   IPC.setVendorAccountEmail, IPC.addWhitelistEntry, IPC.removeWhitelistEntry,
-  IPC.trashMessage, IPC.markMessageAsSpam, IPC.markMessageAsRead,
   IPC.trashVendorMessages, IPC.reportSpamVendor, IPC.executeRfc8058,
   IPC.openUnsubscribeUrl, IPC.sendEmail, IPC.sendPrivacyRequest, IPC.sendCaseMessage,
   IPC.createGdprCase, IPC.closeGdprCase,
-  IPC.reopenGdprCase, IPC.escalateGdprCase, IPC.addGdprCaseEvent,
+  IPC.reopenGdprCase, IPC.escalateGdprCase,
   IPC.linkGdprCaseMessage, IPC.unlinkGdprCaseMessage, IPC.markGdprCaseViewed,
   IPC.confirmPiiFinding, IPC.suppressPiiFinding, IPC.resyncData,
   IPC.updateServerConfig,

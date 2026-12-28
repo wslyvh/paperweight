@@ -1,3 +1,5 @@
+import { VENDOR_SORT_OPTIONS, vendorSort } from "../utils/vendorSort";
+import BulkActionBar from "../components/BulkActionBar";
 import { useActionAccess } from "../context/LicenseContext";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate, useLocation } from "react-router";
@@ -108,10 +110,7 @@ type MailPresetId = typeof MAIL_PRESETS[number]["id"];
 // ---------- helpers ----------
 
 const SORT_OPTIONS = [
-  { value: "message_count", label: "Most emails" },
-  { value: "last_seen", label: "Latest" },
-  { value: "last_seen_asc", label: "Oldest" },
-  { value: "name", label: "Name" },
+  ...VENDOR_SORT_OPTIONS,
   { value: "root_domain", label: "Domain" },
 ];
 
@@ -228,7 +227,6 @@ export default function Mail() {
   // Batch selection
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [batch, setBatch] = useState<BatchState | null>(null);
-  const selectAllRef = useRef<HTMLInputElement>(null);
   const sortRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
   const removedIdsRef = useRef<Set<number>>(new Set());
@@ -243,13 +241,7 @@ export default function Mail() {
       const query: VendorQuery = {
         page,
         limit,
-        sortBy: sortBy === "last_seen_asc" ? "last_seen" : sortBy,
-        sortDir:
-          sortBy === "name" ||
-          sortBy === "root_domain" ||
-          sortBy === "last_seen_asc"
-            ? "ASC"
-            : "DESC",
+        ...vendorSort(sortBy),
         search: search || undefined,
         filter: "lists",
         activity: activityFilter || undefined,
@@ -271,21 +263,7 @@ export default function Mail() {
   }, [fetchVendors]);
 
 
-  // Sync indeterminate state on select-all checkbox
   const eligibleVendors = vendors.filter((v) => v.has_rfc8058 || v.has_mailto_unsub);
-  const allEligibleSelected =
-    eligibleVendors.length > 0 &&
-    eligibleVendors.every((v) => selectedIds.has(v.id));
-  const someEligibleSelected = eligibleVendors.some((v) =>
-    selectedIds.has(v.id),
-  );
-
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate =
-        someEligibleSelected && !allEligibleSelected;
-    }
-  }, [someEligibleSelected, allEligibleSelected]);
 
   // ---------- toolbar ----------
 
@@ -346,16 +324,6 @@ export default function Mail() {
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, sortBy, search, volumeFilter, activityFilter, whitelistedFilter, priorityFilter, breachedFilter]);
-
-  // ---------- select-all ----------
-
-  const handleSelectAll = () => {
-    if (allEligibleSelected) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(eligibleVendors.map((v) => v.id)));
-    }
-  };
 
   // ---------- row expand ----------
 
@@ -1246,7 +1214,7 @@ export default function Mail() {
 
         {/* Sort dropdown */}
         <div className="relative" ref={sortRef}>
-          <button className="btn btn-sm btn-ghost btn-circle" onClick={() => setShowSort(s => !s)}>
+          <button aria-label="Sort" className="btn btn-sm btn-ghost btn-circle" onClick={() => setShowSort(s => !s)}>
             <ArrowUpDown className="w-4 h-4" />
           </button>
           {showSort && (
@@ -1351,58 +1319,13 @@ export default function Mail() {
       ) : (
         <>
           <div className="space-y-2">
-            {/* Select-all / batch actions header */}
-            <div className={`${ROW_GRID} px-4 py-1 rounded-xl bg-base-300`}>
-              {/* Col 1: select-all checkbox */}
-              <input
-                type="checkbox"
-                className="checkbox checkbox-sm"
-                ref={selectAllRef}
-                checked={allEligibleSelected}
-                onChange={handleSelectAll}
-                disabled={eligibleVendors.length === 0}
-              />
-              {/* Col 2: separator — mirrors chevron slot width without implying expandability */}
-              <div className="flex items-center justify-center">
-                <div className="w-px h-3 bg-base-content/20" />
-              </div>
-              {/* Col 3: action buttons + selected count — aligned with sender name */}
-              <div className="flex items-center gap-1">
-                <button
-                  className="btn btn-ghost btn-sm btn-square tooltip text-base-content/50 hover:bg-base-content/10 hover:text-base-content/80 disabled:opacity-25"
-                  data-tip="Unsubscribe"
-                  disabled={selectedIds.size === 0}
-                  onClick={() => openBatch("unsubscribe")}
-                >
-                  <BellOff className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-                <button
-                  className="btn btn-ghost btn-sm btn-square tooltip text-base-content/50 hover:bg-base-content/10 hover:text-base-content/80 disabled:opacity-25"
-                  data-tip="Report spam"
-                  disabled={selectedIds.size === 0}
-                  onClick={() => openBatch("spam")}
-                >
-                  <Flag className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-                <button
-                  className="btn btn-ghost btn-sm btn-square tooltip text-base-content/50 hover:bg-base-content/10 hover:text-base-content/80 disabled:opacity-25"
-                  data-tip="Move to trash"
-                  disabled={selectedIds.size === 0}
-                  onClick={() => openBatch("trash")}
-                >
-                  <Trash2 className="w-4 h-4" strokeWidth={1.5} />
-                </button>
-                {selectedIds.size > 0 && (
-                  <span className="text-sm text-base-content/50 ml-1">
-                    {selectedIds.size} selected
-                  </span>
-                )}
-              </div>
-              {/* Col 4: empty */}
-              <div />
-              {/* Col 5: empty */}
-              <div />
-            </div>
+            <BulkActionBar eligible={eligibleVendors} selected={selectedIds} onSelect={setSelectedIds}
+              actions={[
+                { label: "Unsubscribe", icon: BellOff, onClick: () => openBatch("unsubscribe") },
+                { label: "Report spam", icon: Flag, onClick: () => openBatch("spam") },
+                { label: "Move to trash", icon: Trash2, onClick: () => openBatch("trash") },
+              ]}
+            />
 
             {vendors.map((vendor) => {
               const isExpanded = expandedRows.has(vendor.id);

@@ -4,6 +4,7 @@ import { getActiveEmail, listAccounts } from "../credentials";
 import { getGlobalSetting } from "./globalSettings";
 import { getSetting } from "./settings";
 
+vi.mock("electron", () => ({ app: { getLoginItemSettings: () => { throw new Error("Permission denied"); } } }));
 vi.mock("../credentials", () => ({ getActiveEmail: vi.fn(), listAccounts: vi.fn() }));
 vi.mock("./globalSettings", () => ({ getGlobalSetting: vi.fn() }));
 vi.mock("./settings", () => ({ getSetting: vi.fn() }));
@@ -16,7 +17,10 @@ const mockedGetSetting = vi.mocked(getSetting);
 describe("buildAppSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("PAPERWEIGHT_SEED", "synthetic");
   });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
 
   it("fresh install: returns defaults without touching DB or credentials", () => {
     mockedGetActiveEmail.mockReturnValue(undefined);
@@ -86,22 +90,16 @@ describe("buildAppSettings", () => {
       agentMaskPersonalData: true,
     });
     expect(mockedListAccounts).toHaveBeenCalledTimes(1);
-    expect(mockedGetSetting).toHaveBeenCalledWith("registeredAt");
     expect(mockedGetSetting).toHaveBeenCalledWith("userName");
   });
 
-  it("registered account without explicit launch prefs falls back to registered flag", () => {
-    mockedGetActiveEmail.mockReturnValue("user@example.com");
-    mockedListAccounts.mockReturnValue([{ email: "user@example.com", providerType: "imap" }]);
-    mockedGetGlobalSetting.mockReturnValue(undefined);
-    mockedGetSetting.mockImplementation((key) => {
-      if (key === "registeredAt") return String(Date.now());
-      return undefined;
-    });
-
+  it("preserves unrelated settings when the login item cannot be read", () => {
+    vi.stubEnv("PAPERWEIGHT_SEED", undefined);
+    vi.stubEnv("XDG_CONFIG_HOME", "/dev/null");
+    mockedGetActiveEmail.mockReturnValue(undefined);
+    mockedGetGlobalSetting.mockImplementation(key => key === "colorTheme" ? "silk" : undefined);
     const settings = buildAppSettings();
-
-    expect(settings.autoLaunch).toBe(true);
-    expect(settings.launchMinimized).toBe(true);
+    expect(settings.colorTheme).toBe("silk");
+    expect(settings.autoLaunch).toBeUndefined();
   });
 });

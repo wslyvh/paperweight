@@ -1,5 +1,6 @@
 import { getDb } from "../db";
 import type Database from "better-sqlite3";
+import type { DeliveryFailure } from "@paperweight/analysis";
 import {
   REMINDER_AFTER_DAYS,
   FOLLOWUP_AFTER_DAYS,
@@ -115,6 +116,7 @@ export function deriveNextAction(
   openedAt: number,
   events: Array<{ actionType: ActionType }>,
 ): GdprCaseAction | undefined {
+  if (events.some(e => e.actionType === "delivery_failed")) return undefined;
   const days = (Date.now() - openedAt) / DAY_MS;
 
   // Escalation is about non-fulfilment, so it stands even after the company
@@ -159,12 +161,13 @@ export function createGdprCase(input: CreateGdprCaseInput): GdprCase {
   const create = d.transaction(() => {
     const result = d
       .prepare(
-        `INSERT INTO gdpr_cases (vendor_id, request_type, recipient_email, sent_message_id, opened_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO gdpr_cases (vendor_id, request_type, requester_email, recipient_email, sent_message_id, opened_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.vendorId,
         input.requestType,
+        input.accountEmail ?? null,
         input.recipientEmail ?? null,
         input.sentMessageId ?? null,
         openedAt,
@@ -262,6 +265,7 @@ export function getGdprCaseReplies(caseId: number): GdprCaseReplies {
   const threadMatches: Message[] = [];
   const otherReplies: Message[] = [];
   for (const row of rows) {
+    if (/multipart\/report[^]*delivery-status/i.test(headerValue(row.raw_headers, "content-type") ?? "")) continue;
     const message = mapReplyRow(row);
     if (isThreadMatch(row.raw_headers, kase.sent_message_id)) {
       threadMatches.push(message);
@@ -315,7 +319,7 @@ export function getGdprCaseById(id: number): GdprCaseDetail | undefined {
   const row = d
     .prepare(
       `SELECT c.*, COALESCE(NULLIF(v.name, ''), v.root_domain, 'Unknown') as vendor_name,
-              v.root_domain as vendor_domain, v.account_email as account_email
+              v.root_domain as vendor_domain, COALESCE(c.requester_email, v.account_email) as account_email
        FROM gdpr_cases c JOIN vendors v ON v.id = c.vendor_id
        WHERE c.id = ?`,
     )
@@ -335,6 +339,7 @@ export function getGdprCaseById(id: number): GdprCaseDetail | undefined {
     vendorName: row.vendor_name,
     vendorDomain: row.vendor_domain ?? undefined,
     accountEmail: row.account_email ?? undefined,
+    deliveryFailed: events.some(e => e.actionType === "delivery_failed"),
     nextAction: row.closed_at ? undefined : deriveNextAction(row.opened_at, events),
     hasUnseenReply: row.closed_at ? false : hasUnseenReply(row.last_viewed_at, eventRows.map((r) => ({ actionType: r.action_type as ActionType, actionedAt: r.actioned_at }))),
     lastViewedAt: row.last_viewed_at ?? undefined,
@@ -359,7 +364,7 @@ export function queryGdprCases(
   const rows = d
     .prepare(
       `SELECT c.*, COALESCE(NULLIF(v.name, ''), v.root_domain, 'Unknown') as vendor_name,
-              v.root_domain as vendor_domain, v.account_email as account_email
+              v.root_domain as vendor_domain, COALESCE(c.requester_email, v.account_email) as account_email
        FROM gdpr_cases c JOIN vendors v ON v.id = c.vendor_id
        ${where} ORDER BY c.opened_at DESC`,
     )
@@ -390,10 +395,25 @@ export function queryGdprCases(
       vendorName: row.vendor_name,
       vendorDomain: row.vendor_domain ?? undefined,
       accountEmail: row.account_email ?? undefined,
+      deliveryFailed: events.some(e => e.actionType === "delivery_failed"),
       nextAction,
       hasUnseenReply: row.closed_at ? false : hasUnseenReply(row.last_viewed_at, events),
     };
   });
+}
+
+// A bounce often comes from the user's mail server, outside the company's
+// domain. Attribute the event to the original case without reassigning mail.
+export function recordDeliveryFailure(
+  { originalId, recipient }: DeliveryFailure, messageId: string,
+): void {
+  const db = getDb();
+  const row = db.prepare(
+    `SELECT id FROM gdpr_cases c WHERE closed_at IS NULL AND sent_message_id = ?
+       AND recipient_email = ? COLLATE NOCASE
+       AND NOT EXISTS (SELECT 1 FROM action_log WHERE case_id = c.id AND action_type = 'delivery_failed')`,
+  ).get(originalId, recipient) as { id: number } | undefined;
+  if (row) insertGdprCaseEvent(row.id, "delivery_failed", { messageId });
 }
 
 export function markGdprCaseViewed(id: number): void {
@@ -428,7 +448,8 @@ export function closeGdprCase(id: number): void {
     // 'resolved' or log a second case_closed on a repeat/stale-UI close.
     if (row.closed_at) return;
     d.prepare("UPDATE gdpr_cases SET outcome = ?, closed_at = ? WHERE id = ?").run(
-      "resolved",
+      d.prepare("SELECT 1 FROM action_log WHERE case_id = ? AND action_type = 'delivery_failed'").get(id)
+        ? "delivery_failed" : "resolved",
       Date.now(),
       id,
     );

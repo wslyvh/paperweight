@@ -46,8 +46,9 @@ export default function Settings() {
   const [account, setAccount] = useState<AccountInfo>();
   const [showServerSettings, setShowServerSettings] = useState(false);
   const [connection, setConnection] = useState<EmailConnection | null>(null);
-  const [autoLaunch, setAutoLaunch] = useState(() => !!window.api.getSettings().autoLaunch);
-  const [launchMinimized, setLaunchMinimized] = useState(() => !!window.api.getSettings().launchMinimized);
+  const [launchError, setLaunchError] = useState(false);
+  const [launch, setLaunch] = useState(() => window.api.getSettings());
+  const { autoLaunch, launchMinimized } = launch;
   const [colorTheme, setColorTheme] = useState<ColorTheme>(readColorTheme);
   const [agentAccess, setAgentAccess] = useState<AgentAccess>(
     () => window.api.getSettings().agentAccess ?? "off",
@@ -101,6 +102,25 @@ export default function Settings() {
     const entries = await window.api.getWhitelistEntries();
     setWhitelistEntries(entries);
   };
+
+  async function changeLaunch(settings: { autoLaunch?: boolean; launchMinimized?: boolean }) {
+    setLaunchError(false);
+    try {
+      await window.api.saveSettings(settings);
+    } catch {
+      setLaunchError(true);
+    }
+    setLaunch(window.api.getSettings());
+  }
+
+  useEffect(() => {
+    function refreshLoginItem() {
+      setLaunch(window.api.getSettings());
+      setLaunchError(false);
+    }
+    window.addEventListener("focus", refreshLoginItem);
+    return () => window.removeEventListener("focus", refreshLoginItem);
+  }, []);
 
   useEffect(() => {
     window.api.getAccountInfo().then(setAccount);
@@ -562,32 +582,26 @@ export default function Settings() {
               <input
                 type="checkbox"
                 className="toggle toggle-primary toggle-sm"
-                checked={autoLaunch}
-                onChange={(e) => {
-                  const enabled = e.target.checked;
-                  setAutoLaunch(enabled);
-                  if (!enabled) setLaunchMinimized(false);
-                  window.api.saveSettings({
-                    autoLaunch: enabled,
-                    launchMinimized: enabled ? launchMinimized : false,
-                  });
-                }}
+                disabled={autoLaunch === undefined}
+                checked={!!autoLaunch}
+                onChange={(e) => void changeLaunch({ autoLaunch: e.target.checked })}
               />
               <span className="text-sm font-medium">Launch at login</span>
             </label>
           </div>
+          {(launchError || autoLaunch === undefined) && (
+            <p role="alert" className="text-sm text-error">
+              Launch at login is unavailable. Check your system settings.
+            </p>
+          )}
           {autoLaunch && (
             <div className="form-control">
               <label className="label cursor-pointer justify-start gap-3">
                 <input
                   type="checkbox"
                   className="toggle toggle-primary toggle-sm"
-                  checked={launchMinimized}
-                  onChange={(e) => {
-                    const minimized = e.target.checked;
-                    setLaunchMinimized(minimized);
-                    window.api.saveSettings({ launchMinimized: minimized });
-                  }}
+                  checked={!!launchMinimized}
+                  onChange={(e) => void changeLaunch({ launchMinimized: e.target.checked })}
                 />
                 <span className="text-sm font-medium">Open in background</span>
               </label>

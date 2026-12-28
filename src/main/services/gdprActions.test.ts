@@ -8,7 +8,7 @@ vi.mock("./cases", () => ({
 vi.mock("./email", () => ({ sendEmail: vi.fn() }));
 vi.mock("./settings", () => ({ requirePro: vi.fn(), getSetting: vi.fn(() => "Test User") }));
 vi.mock("./vendors", () => ({
-  getVendorDetail: vi.fn(),
+  getRequestContact: vi.fn(),
   updateVendor: vi.fn(),
 }));
 
@@ -20,9 +20,9 @@ import {
 } from "./cases";
 import { sendEmail } from "./email";
 import { sendCaseMessage, sendPrivacyRequest } from "./gdprActions";
-import { getVendorDetail, updateVendor } from "./vendors";
+import { getRequestContact, updateVendor } from "./vendors";
 
-const getDetail = vi.mocked(getVendorDetail);
+const getDetail = vi.mocked(getRequestContact);
 const update = vi.mocked(updateVendor);
 const send = vi.mocked(sendEmail);
 const createCase = vi.mocked(createGdprCase);
@@ -48,14 +48,8 @@ describe("sendPrivacyRequest", () => {
     createCase.mockReturnValue({ id: 12 } as never);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.nl",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      undefined,
-      approve,
+      { vendorId: 7, companyKey: "example.nl", requestType: "access" },
+      "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "sent", caseId: 12, messageId: "sent-id" });
 
     expect(update).toHaveBeenCalledWith(7, { account_email: "alias@example.test" });
@@ -89,27 +83,14 @@ describe("sendPrivacyRequest", () => {
     createCase.mockReturnValue({ id: 12 } as never);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.nl",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      undefined,
-      approve,
+      { vendorId: 7, companyKey: "example.nl", requestType: "access" },
+      "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "sent_case_failed", messageId: "sent-id" });
     expect(send).toHaveBeenCalledTimes(1);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.nl",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      undefined,
-      approve,
-      "sent-id",
+      { vendorId: 7, companyKey: "example.nl", requestType: "access", sentMessageId: "sent-id" },
+      "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "sent", caseId: 12, messageId: "sent-id" });
     expect(send).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledTimes(1);
@@ -127,31 +108,39 @@ describe("sendPrivacyRequest", () => {
     createCase.mockReturnValue({ id: 12 } as never);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.nl",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      undefined,
-      approve,
+      { vendorId: 7, companyKey: "example.nl", requestType: "access" },
+      "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "sent_case_failed" });
     expect(send).toHaveBeenCalledTimes(1);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.nl",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      undefined,
-      approve,
-      undefined,
-      true,
+      { vendorId: 7, companyKey: "example.nl", requestType: "access", recordOnly: true },
+      "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "sent", caseId: 12 });
     expect(send).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledTimes(1);
+  });
+
+  it("records the original sent content after account details change, without sending or updating settings", async () => {
+    getDetail.mockReturnValue({
+      vendor: { id: 7, account_email: "new@example.test" },
+      company: { email: "other@example.test" }, senders: [], receivedAddresses: [],
+    } as never);
+    createCase.mockReturnValue({ id: 12 } as never);
+    await sendPrivacyRequest({
+      vendorId: 7, companyKey: "example.test", requestType: "access", recordOnly: true,
+      requester: "alias@example.test", recipient: "privacy@example.test", userName: "Original",
+      reference: "C123", phoneSuffix: "482", language: "en",
+    }, "mailbox@example.test");
+    expect(send).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    const recorded = createCase.mock.calls[0][0];
+    expect(recorded.accountEmail).toBe("alias@example.test");
+    expect(recorded.recipientEmail).toBe("privacy@example.test");
+    expect(recorded.body).toContain("alias@example.test");
+    expect(recorded.body).toContain("C123");
+    expect(recorded.body).toContain("482");
+    expect(recorded.body).toContain("Original");
   });
 
   it("does not send when only a no-reply address is available", async () => {
@@ -162,9 +151,7 @@ describe("sendPrivacyRequest", () => {
     } as never);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.test",
-      "deletion",
+      { vendorId: 7, companyKey: "example.test", requestType: "deletion" },
       "mailbox@example.test",
     )).resolves.toEqual({ status: "no_recipient" });
     expect(send).not.toHaveBeenCalled();
@@ -181,14 +168,8 @@ describe("sendPrivacyRequest", () => {
     createCase.mockReturnValue({ id: 12 } as never);
 
     await sendPrivacyRequest(
-      7,
-      "example.nl",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      "de",
-      approve,
+      { vendorId: 7, companyKey: "example.nl", requestType: "access", language: "de" },
+      "mailbox@example.test", approve,
     );
 
     expect(send).toHaveBeenCalledWith(
@@ -208,14 +189,8 @@ describe("sendPrivacyRequest", () => {
     queryCases.mockReturnValue([{ requestType: "access" }] as never);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.test",
-      "access",
-      "mailbox@example.test",
-      undefined,
-      undefined,
-      undefined,
-      approve,
+      { vendorId: 7, companyKey: "example.test", requestType: "access" },
+      "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "active_case_exists" });
     expect(approve).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
@@ -230,9 +205,7 @@ describe("sendPrivacyRequest", () => {
     } as never);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.test",
-      "access",
+      { vendorId: 7, companyKey: "example.test", requestType: "access" },
       "mailbox@example.test",
     )).resolves.toEqual({ status: "approval_unavailable" });
     expect(send).not.toHaveBeenCalled();
@@ -248,14 +221,8 @@ describe("sendPrivacyRequest", () => {
     const decline = vi.fn(async () => "declined" as const);
 
     await expect(sendPrivacyRequest(
-      7,
-      "example.test",
-      "deletion",
-      "mailbox@example.test",
-      "legal@other-domain.test",
-      undefined,
-      undefined,
-      decline,
+      { vendorId: 7, companyKey: "example.test", requestType: "deletion", recipient: "legal@other-domain.test" },
+      "mailbox@example.test", decline,
     )).resolves.toEqual({ status: "declined" });
     expect(decline).toHaveBeenCalledWith({
       companyName: "Example",
@@ -360,8 +327,10 @@ describe("sendCaseMessage", () => {
 it("blocks Free privacy requests before approval, sending, or local changes", async () => {
   const { requirePro } = await import("./settings");
   vi.mocked(requirePro).mockImplementationOnce(() => { throw new Error("Pro required"); });
-  await expect(sendPrivacyRequest(7, "example.nl", "access", "mailbox@example.test", undefined, undefined, undefined, approve))
-    .rejects.toThrow("Pro required");
+  await expect(sendPrivacyRequest(
+    { vendorId: 7, companyKey: "example.nl", requestType: "access" },
+    "mailbox@example.test", approve,
+  )).rejects.toThrow("Pro required");
   expect(approve).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();

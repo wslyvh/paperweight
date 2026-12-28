@@ -3,12 +3,10 @@ import type {
   AccountAuthIntent,
   AccountInfo,
   AccountSummary,
-  ActionType,
   ActivityEntry,
   CreateGdprCaseInput,
   GdprCase,
   GdprCaseDetail,
-  GdprCaseEventInput,
   GdprCaseStatus,
   GdprCaseSummary,
   GdprCaseReplies,
@@ -19,6 +17,8 @@ import type {
   ImapConfig,
   ImpactStats,
   LicenseStatus,
+  PrivacyRequest,
+  RequestDefaults,
   PrivacyRequestResult,
   CaseMessageResult,
   Message,
@@ -29,7 +29,6 @@ import type {
   PiiOverview,
   PiiRevealedValue,
   PiiValueCompany,
-  RiskCounts,
   ServerConfig,
   Settings,
   SettingsUpdate,
@@ -70,7 +69,6 @@ export const IPC = {
   authUrl: "auth-url",
   cancelAuth: "cancel-auth",
   syncProgress: "sync-progress",
-  markVendorUnsubscribed: "mark-vendor-unsubscribed",
   markListUnsubscribed: "mark-list-unsubscribed",
   markVendorReviewed: "mark-vendor-reviewed",
   setVendorAccountEmail: "set-vendor-account-email",
@@ -79,9 +77,6 @@ export const IPC = {
   getWhitelistEntries: "get-whitelist-entries",
   getVendorMessages: "get-vendor-messages",
   getMessageDetail: "get-message-detail",
-  trashMessage: "trash-message",
-  markMessageAsSpam: "mark-message-as-spam",
-  markMessageAsRead: "mark-message-as-read",
   getEmailConnection: "get-email-connection",
   activateLicense: "activate-license",
   getLicenseStatus: "get-license-status",
@@ -95,7 +90,6 @@ export const IPC = {
   trashVendorMessages: "trash-vendor-messages",
   reportSpamVendor: "report-spam-vendor",
   getImpactStats: "get-impact-stats",
-  getRiskCounts: "get-risk-counts",
   getActivityLog: "get-activity-log",
   listAccounts: "list-accounts",
   addAccount: "add-account",
@@ -106,6 +100,7 @@ export const IPC = {
   updateDownloaded: "update-downloaded",
   installUpdate: "install-update",
   sendEmail: "send-email",
+  requestDefaults: "request-defaults",
   sendPrivacyRequest: "send-privacy-request",
   sendCaseMessage: "send-case-message",
   createGdprCase: "create-gdpr-case",
@@ -114,7 +109,6 @@ export const IPC = {
   closeGdprCase: "close-gdpr-case",
   reopenGdprCase: "reopen-gdpr-case",
   escalateGdprCase: "escalate-gdpr-case",
-  addGdprCaseEvent: "add-gdpr-case-event",
   getGdprCaseReplies: "get-gdpr-case-replies",
   linkGdprCaseMessage: "link-gdpr-case-message",
   unlinkGdprCaseMessage: "unlink-gdpr-case-message",
@@ -173,7 +167,6 @@ export interface ElectronAPI {
   cancelAuth: () => Promise<boolean>;
   onAuthUrl: (callback: (url: string) => void) => () => void;
   onSyncProgress: (callback: (status: SyncStatus) => void) => () => void;
-  markVendorUnsubscribed: (vendorId: number) => Promise<void>;
   markListUnsubscribed: (vendorId: number, url: string) => Promise<void>;
   markVendorReviewed: (vendorId: number, reviewed?: boolean) => Promise<void>;
   setVendorAccountEmail: (vendorId: number, email: string) => Promise<void>;
@@ -182,9 +175,6 @@ export interface ElectronAPI {
   getWhitelistEntries: () => Promise<WhitelistEntry[]>;
   getVendorMessages: (vendorId: number, limit: number) => Promise<Message[]>;
   getMessageDetail: (messageId: string) => Promise<MessageDetail | undefined>;
-  trashMessage: (messageId: string) => Promise<void>;
-  markMessageAsSpam: (messageId: string) => Promise<void>;
-  markMessageAsRead: (messageId: string, isRead: boolean) => Promise<void>;
   getEmailConnection: () => Promise<EmailConnection | null>;
   activateLicense: (key: string) => Promise<LicenseStatus>;
   getLicenseStatus: () => Promise<LicenseStatus>;
@@ -198,7 +188,6 @@ export interface ElectronAPI {
   trashVendorMessages: (vendorId: number, types?: MessageType[]) => Promise<{ success: boolean; error?: string }>;
   reportSpamVendor: (vendorId: number) => Promise<{ success: boolean; error?: string }>;
   getImpactStats: () => Promise<ImpactStats>;
-  getRiskCounts: () => Promise<RiskCounts>;
   getActivityLog: (limit: number, offset: number) => Promise<{ entries: ActivityEntry[]; total: number }>;
   listAccounts: () => AccountSummary[];
   addAccount: () => Promise<{ blocked: true; reason: "license_required" } | null>;
@@ -215,16 +204,8 @@ export interface ElectronAPI {
     body: string,
     inReplyTo?: string,
   ) => Promise<{ success: boolean; error?: string; messageId?: string }>;
-  sendPrivacyRequest: (
-    vendorId: number,
-    companyKey: string,
-    requestType: GdprRequestType,
-    recipientOverride?: string,
-    accountIdentifier?: string,
-    languageOverride?: string,
-    sentMessageId?: string,
-    recordOnly?: boolean,
-  ) => Promise<PrivacyRequestResult>;
+  requestDefaults: (vendorId: number, companyKey: string, type: GdprRequestType) => Promise<RequestDefaults>;
+  sendPrivacyRequest: (request: PrivacyRequest, recovery?: { messageId?: string }) => Promise<PrivacyRequestResult>;
   sendCaseMessage: (
     caseId: number,
     action: "reminder" | "followup",
@@ -237,7 +218,6 @@ export interface ElectronAPI {
   closeGdprCase: (id: number) => Promise<void>;
   reopenGdprCase: (id: number) => Promise<void>;
   escalateGdprCase: (id: number) => Promise<void>;
-  addGdprCaseEvent: (caseId: number, actionType: ActionType, details?: GdprCaseEventInput) => Promise<void>;
   getGdprCaseReplies: (caseId: number) => Promise<GdprCaseReplies>;
   linkGdprCaseMessage: (caseId: number, messageId: string) => Promise<void>;
   unlinkGdprCaseMessage: (caseId: number, messageId: string) => Promise<void>;

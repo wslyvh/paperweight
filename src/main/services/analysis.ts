@@ -2,6 +2,7 @@ import { getElectron } from "../electronRuntime";
 import {
   analyzeMessage,
   analyzeText,
+  detectReferences,
   ENGINE_VERSION,
   extractKnownAddressComponents,
   isSenderContact,
@@ -36,8 +37,9 @@ const YIELD_EVERY = 25;
 const ANALYSIS_VERSION_SETTING = "analysis:findings-version";
 
 interface AnalyzeRow {
+  subject: string | null;
   sender_email: string;
-  body_text: string;
+  body_text: string | null;
   unsubscribe_method: string | null;
 }
 
@@ -242,6 +244,7 @@ export function persistFindings(
   messageId: string,
   findings: Finding[],
   truncatedBodyText?: string,
+  references?: ReturnType<typeof detectReferences>,
 ): void {
   const d = getDb();
   const sender = getSenderContacts(messageId, findings);
@@ -340,6 +343,10 @@ export function persistFindings(
       });
     }
     if (bodyText !== undefined) setTruncatedBody.run(bodyText, id);
+    if (references) {
+      d.prepare("UPDATE messages SET account_reference = ?, transaction_reference = ? WHERE id = ?")
+        .run(references.account ?? null, references.transaction ?? null, id);
+    }
     setVersion.run(ENGINE_VERSION, id);
   });
 
@@ -355,27 +362,21 @@ export async function runAnalysisPass(): Promise<number> {
   if (getSetting(ANALYSIS_VERSION_SETTING) === ENGINE_VERSION) return 0;
   const knownValues = getKnownPiiValues();
 
-  // NULL-safe: `analysis_version != ?` alone would drop the never-analyzed rows
-  // (NULL != x is NULL), so the IS NULL branch is required.
-  const ids = (
-    d
-      .prepare(
-        `SELECT id FROM messages
-         WHERE body_state IN ('available', 'truncated')
-           AND body_text IS NOT NULL
-           AND (analysis_version IS NULL OR analysis_version != ?)
-         ORDER BY date DESC`,
-      )
-      .all(ENGINE_VERSION) as Array<{ id: string }>
-  ).map((r) => r.id);
-
-  if (ids.length === 0) {
-    saveSetting(ANALYSIS_VERSION_SETTING, ENGINE_VERSION);
-    return 0;
-  }
-
+  // A subject can carry a reference without a stored body. Leave the findings
+  // stamp unset on those rows so a later full fetch still runs body detection.
+  const ids = d.prepare(
+    `SELECT id FROM messages
+     WHERE (body_state IN ('available', 'truncated') AND body_text IS NOT NULL
+            AND analysis_version IS NOT ?)
+        OR (body_state = 'missing' AND subject IS NOT NULL)
+     ORDER BY date DESC`,
+  ).pluck().all(ENGINE_VERSION) as string[];
+  const updateReferences = d.prepare(
+    `UPDATE messages SET account_reference = @account, transaction_reference = @transaction
+     WHERE id = @id AND (account_reference IS NOT @account OR transaction_reference IS NOT @transaction)`,
+  );
   const fetch = d.prepare(
-    "SELECT sender_email, body_text, unsubscribe_method FROM messages WHERE id = ?",
+    "SELECT sender_email, subject, body_text, unsubscribe_method FROM messages WHERE id = ?",
   );
   let analyzed = 0;
   let processed = 0;
@@ -403,14 +404,18 @@ export async function runAnalysisPass(): Promise<number> {
           id,
           analysis.findings,
           text.length < row.body_text.length ? text : undefined,
+          detectReferences(`${row.subject ?? ""}\n${text}`),
         );
         analyzed++;
-      } catch (err) {
+      } catch {
         // Leave analysis_version unset so this message is retried next pass. Never
         // log the body or any value.
         failed = true;
-        syncLog.error(`Analysis failed for a message: ${err instanceof Error ? err.message : String(err)}`);
+        syncLog.error("Analysis failed for a message");
       }
+    } else if (row?.subject != null) {
+      const refs = detectReferences(row.subject);
+      updateReferences.run({ id, account: refs.account ?? null, transaction: refs.transaction ?? null });
     } else {
       failed = true;
     }
@@ -419,8 +424,8 @@ export async function runAnalysisPass(): Promise<number> {
     if (++processed % YIELD_EVERY === 0) await new Promise((r) => setImmediate(r));
   }
 
-  syncLog.info(`Analysis pass: ${analyzed}/${ids.length} messages analyzed (engine ${ENGINE_VERSION})`);
-  if (!failed && analyzed === ids.length) {
+  syncLog.info(`Analysis pass: ${analyzed} bodies analyzed (engine ${ENGINE_VERSION})`);
+  if (!failed) {
     saveSetting(ANALYSIS_VERSION_SETTING, ENGINE_VERSION);
   }
   return analyzed;
@@ -545,6 +550,7 @@ export async function runReclassifyPass(
             id,
             analysis.findings,
             analysis.textTruncated ? analysis.text : undefined,
+            analysis.references,
           );
         }
       } catch (err) {

@@ -1,18 +1,21 @@
 import { detectLanguageFromDomain } from "@shared/gdpr/resolution";
 import {
-  isNoReplyEmail,
-  pickGdprContactEmail,
+  relationshipFields,
+  requestContactDefaults,
+  validAddress,
+  validRecipient,
 } from "@shared/gdpr/contact";
 import {
-  buildAccessEmail,
-  buildDeletionEmail,
+  buildRequestEmail,
   buildFollowupEmail,
   buildReminderEmail,
 } from "@shared/gdpr/templates";
 import type {
   CaseMessageResult,
-  GdprRequestType,
+  PrivacyRequest,
   PrivacyRequestResult,
+  GdprRequestType,
+  RequestDefaults,
 } from "@shared/types";
 import {
   createGdprCase,
@@ -22,15 +25,15 @@ import {
 } from "./cases";
 import { sendEmail } from "./email";
 import { getSetting, requirePro } from "./settings";
-import { getVendorDetail, updateVendor } from "./vendors";
+import { getCompanyRelationship, getRequestContact, updateVendor } from "./vendors";
 
-export type OutboundEmailApprovalResult =
+type OutboundEmailApprovalResult =
   | "confirmed"
   | "declined"
   | "cancelled"
   | "unavailable";
 
-export interface OutboundEmailApprovalRequest {
+interface OutboundEmailApprovalRequest {
   companyName: string;
   recipient: string;
   action: "access" | "deletion" | "reminder" | "followup";
@@ -48,55 +51,67 @@ function approvalStatus(
   return "declined";
 }
 
+function requestContext(vendorId: number, companyKey: string, requestType: GdprRequestType, mailbox: string) {
+  const detail = getRequestContact(companyKey);
+  if (detail.vendor.id !== vendorId) throw new Error("Company changed while preparing request");
+  const active = queryGdprCases({ status: "active", vendorId })
+    .some((item) => item.requestType === requestType);
+  return { vendor: detail.vendor, active, defaults: requestContactDefaults(detail, mailbox) };
+}
+
+export function requestDefaults(
+  vendorId: number, companyKey: string, requestType: GdprRequestType, mailbox: string,
+): RequestDefaults {
+  const { active, defaults } = requestContext(vendorId, companyKey, requestType, mailbox);
+  return {
+    active,
+    request: {
+      vendorId, companyKey, requestType, ...defaults,
+      userName: getSetting("userName") ?? "",
+      ...relationshipFields(getCompanyRelationship(vendorId), defaults.requester),
+    },
+  };
+}
+
+type RequestOptions = Pick<PrivacyRequest, "vendorId" | "companyKey" | "requestType">
+  & Partial<PrivacyRequest> & { recordOnly?: boolean; sentMessageId?: string };
+
 export async function sendPrivacyRequest(
-  vendorId: number,
-  companyKey: string,
-  requestType: GdprRequestType,
+  options: RequestOptions,
   mailboxEmail: string,
-  recipientOverride?: string,
-  accountIdentifier?: string,
-  languageOverride?: string,
   requestApproval?: RequestOutboundEmailApproval,
-  sentMessageId?: string,
-  recordOnly?: boolean,
 ): Promise<PrivacyRequestResult> {
   await requirePro();
-  const detail = getVendorDetail(companyKey);
-  if (detail.vendor.id !== vendorId) throw new Error("Company changed while preparing request");
-  const hasActiveCase = queryGdprCases({ status: "active", vendorId })
-    .some((item) => item.requestType === requestType);
-  if (hasActiveCase) return { status: "active_case_exists" };
-  const recipient = recipientOverride
-    ?? pickGdprContactEmail(detail.company, detail.senders);
-  if (!recipient || isNoReplyEmail(recipient)) return { status: "no_recipient" };
-
-  const requester = detail.vendor.account_email
-    ?? detail.receivedAddresses[0]?.address
-    ?? mailboxEmail;
-  const language = languageOverride
-    ?? detectLanguageFromDomain(detail.vendor.root_domain ?? undefined);
-  const userName = getSetting("userName") || undefined;
-  const message = requestType === "access"
-    ? buildAccessEmail(requester, accountIdentifier, language, userName)
-    : buildDeletionEmail(requester, accountIdentifier, language, userName);
+  const { vendorId, companyKey, requestType, recordOnly, sentMessageId } = options;
+  const { vendor, active, defaults } = requestContext(vendorId, companyKey, requestType, mailboxEmail);
+  if (active) return { status: "active_case_exists" };
+  const recipient = options.recipient ?? defaults.recipient;
+  if (!validRecipient(recipient)) return { status: "no_recipient" };
+  const requester = options.requester ?? defaults.requester;
+  if (!validAddress(requester) || (!recordOnly && requester !== defaults.requester)) return { status: "failed" };
+  const message = buildRequestEmail({
+    ...options, requester, recipient,
+    language: options.language ?? defaults.language,
+    userName: options.userName ?? getSetting("userName") ?? "",
+  });
 
   let messageId = sentMessageId;
   if (!recordOnly && !messageId) {
     if (!requestApproval) return { status: "approval_unavailable" };
     const approval = await requestApproval({
-      companyName: detail.vendor.name || detail.vendor.root_domain || companyKey,
+      companyName: vendor.name || vendor.root_domain || companyKey,
       recipient,
       action: requestType,
     });
     if (approval !== "confirmed") return { status: approvalStatus(approval) };
 
-    if (detail.vendor.account_email !== requester) {
+    if (vendor.account_email !== requester) {
       updateVendor(vendorId, { account_email: requester });
     }
     const sent = await sendEmail(recipient, message.subject, message.body);
-    if (!sent.success) return { status: "failed" };
+    if (!sent.success) return { status: "failed", mailboxUnavailable: sent.mailboxUnavailable };
     messageId = sent.messageId;
-  } else if (detail.vendor.account_email !== requester) {
+  } else if (!options.requester && vendor.account_email !== requester) {
     updateVendor(vendorId, { account_email: requester });
   }
 
@@ -104,6 +119,7 @@ export async function sendPrivacyRequest(
     const created = createGdprCase({
       vendorId,
       requestType,
+      accountEmail: requester,
       recipientEmail: recipient,
       sentMessageId: messageId,
       subject: message.subject,

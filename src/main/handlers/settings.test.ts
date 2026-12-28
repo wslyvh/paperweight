@@ -25,7 +25,6 @@ vi.mock("electron", () => ({
 vi.mock("../services/settings", async () => ({
   activateLicense: vi.fn(),
   requirePro: (await vi.importActual<typeof import("../services/settings")>("../services/settings")).requirePro,
-  applyAutoLaunch: vi.fn(),
   deleteLicense: vi.fn(),
   getLicenseStatus: vi.fn(),
   getMcpSetup: vi.fn(),

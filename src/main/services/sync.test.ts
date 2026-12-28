@@ -139,6 +139,23 @@ it("does not advance last_sync_at while a paginated query is still in progress",
   expect(state.page_since).toBeDefined();
 });
 
+it("records delivery failures from a different domain even when the mail provider is filtered", async () => {
+  getDb().prepare("INSERT INTO vendors (id, root_domain, name) VALUES (1, 'shop.test', 'Shop')").run();
+  const created = createGdprCase({
+    vendorId: 1, requestType: "access", recipientEmail: "privacy@shop.test", sentMessageId: "<request@test>",
+  });
+  mockProvider.listMessages.mockResolvedValueOnce({ messages: [{
+    id: "bounce", senderEmail: "mailer-daemon@gmail.com", senderName: "Postmaster",
+    headersJson: "[]", subject: "Delivery report", snippet: "", date: Date.now(),
+    deliveryFailure: { originalId: "<request@test>", recipient: "privacy@shop.test" },
+    analysis: {
+      version: "test", lang: "eng", findings: [], text: "", type: "update", typeConfidence: 1, typeSignals: [],
+    },
+  }] });
+  await runSync();
+  expect(getGdprCaseById(created.id)?.deliveryFailed).toBe(true);
+});
+
 it("preserves GDPR cases and action history when re-syncing", () => {
   getDb().prepare("INSERT INTO vendors (id, root_domain, name) VALUES (1, 'example.test', 'Example')").run();
   const created = createGdprCase({

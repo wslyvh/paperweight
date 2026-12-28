@@ -19,8 +19,8 @@ import { startMicrosoftLoopbackAuth, fetchMicrosoftProfileEmail } from "../provi
 import { testImapConnection } from "../providers/imap";
 import { testSmtpConnection } from "../providers/smtp";
 import { getProvider } from "../providers/ProviderFactory";
-import { addWhitelistEntry, getSetting, saveSetting, applyAutoLaunch, requirePro } from "./settings";
-import { saveGlobalSetting } from "./globalSettings";
+import { addWhitelistEntry, getSetting, saveSetting, requirePro } from "./settings";
+import { enableFirstAccountLaunch } from "./autoLaunch";
 import { getSyncState } from "./sync";
 import {
   getMessageIdsByVendor,
@@ -94,9 +94,11 @@ function recordAccount(email: string, providerType: string): void {
     switchToNewAccount(email);
     saveSetting("registeredAt", String(registeredAt));
     if (isFirstAccount) {
-      saveGlobalSetting("autoLaunch", true);
-      saveGlobalSetting("launchMinimized", true);
-      applyAutoLaunch(true, true);
+      try {
+        enableFirstAccountLaunch();
+      } catch {
+        authLog.warn("Could not enable launch at login");
+      }
     }
   }
 }
@@ -371,42 +373,6 @@ export async function getEmailConnection(): Promise<EmailConnection | null> {
     return connection;
   } catch {
     return null;
-  }
-}
-
-export async function trashMessage(messageId: string) {
-  await requirePro();
-  const provider = await getProvider();
-  try {
-    await provider.connect();
-    await requirePro();
-    await provider.trashMessage(messageId);
-  } finally {
-    await provider.disconnect();
-  }
-}
-
-export async function markMessageAsSpam(messageId: string) {
-  await requirePro();
-  const provider = await getProvider();
-  try {
-    await provider.connect();
-    await requirePro();
-    await provider.markAsSpam(messageId);
-  } finally {
-    await provider.disconnect();
-  }
-}
-
-export async function markMessageAsRead(messageId: string, isRead: boolean) {
-  await requirePro();
-  const provider = await getProvider();
-  try {
-    await provider.connect();
-    await requirePro();
-    await provider.markAsRead(messageId, isRead);
-  } finally {
-    await provider.disconnect();
   }
 }
 
