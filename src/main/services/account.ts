@@ -19,8 +19,8 @@ import { startMicrosoftLoopbackAuth, fetchMicrosoftProfileEmail } from "../provi
 import { testImapConnection } from "../providers/imap";
 import { testSmtpConnection } from "../providers/smtp";
 import { getProvider } from "../providers/ProviderFactory";
-import { addWhitelistEntry, getSetting, saveSetting, applyAutoLaunch, requirePro } from "./settings";
-import { saveGlobalSetting } from "./globalSettings";
+import { addWhitelistEntry, getSetting, saveSetting, requirePro } from "./settings";
+import { enableFirstAccountLaunch } from "./autoLaunch";
 import { getSyncState } from "./sync";
 import {
   getMessageIdsByVendor,
@@ -94,9 +94,11 @@ function recordAccount(email: string, providerType: string): void {
     switchToNewAccount(email);
     saveSetting("registeredAt", String(registeredAt));
     if (isFirstAccount) {
-      saveGlobalSetting("autoLaunch", true);
-      saveGlobalSetting("launchMinimized", true);
-      applyAutoLaunch(true, true);
+      try {
+        enableFirstAccountLaunch();
+      } catch {
+        authLog.warn("Could not enable launch at login");
+      }
     }
   }
 }

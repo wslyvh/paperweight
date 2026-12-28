@@ -55,9 +55,8 @@ vi.mock("./settings", () => ({ requirePro: mockRequirePro,
   addWhitelistEntry: vi.fn(),
   getSetting: vi.fn(),
   saveSetting: vi.fn(),
-  applyAutoLaunch: vi.fn(),
 }));
-vi.mock("./globalSettings", () => ({ saveGlobalSetting: vi.fn() }));
+vi.mock("./autoLaunch", () => ({ enableFirstAccountLaunch: vi.fn() }));
 vi.mock("./stats", () => ({ getDashboardStats: vi.fn() }));
 vi.mock("./sync", () => ({ getSyncState: vi.fn() }));
 vi.mock("./messages", () => ({

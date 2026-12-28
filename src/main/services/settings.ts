@@ -1,7 +1,7 @@
 import { getElectron } from "../electronRuntime";
 import { readSecureFile, writeSecureFile, SecureStorageError } from "../secureStorage";
 import { join } from "path";
-import { writeFileSync, unlinkSync, mkdirSync, existsSync } from "fs";
+import { unlinkSync, existsSync } from "fs";
 import { getDb } from "../db";
 import { APP_CONFIG } from "@shared/config";
 import type { LicenseTier, LicenseStatus, McpSetup, WhitelistEntry } from "@shared/types";
@@ -52,62 +52,6 @@ export function getWhitelistEntries(): WhitelistEntry[] {
   return d
     .prepare("SELECT * FROM whitelist ORDER BY created_at")
     .all() as WhitelistEntry[];
-}
-
-// --- Auto-launch ---
-
-const DESKTOP_FILE_NAME = "paperweight.desktop";
-
-function getLinuxAutostartPath() {
-  const { app } = getElectron();
-  const configDir =
-    process.env["XDG_CONFIG_HOME"] || join(app.getPath("home"), ".config");
-  return join(configDir, "autostart", DESKTOP_FILE_NAME);
-}
-
-function applyLinuxAutostart(enabled: boolean, minimized: boolean) {
-  const filePath = getLinuxAutostartPath();
-
-  if (!enabled) {
-    if (existsSync(filePath)) unlinkSync(filePath);
-    return;
-  }
-
-  const exec = minimized ? `${process.execPath} --hidden` : process.execPath;
-
-  const content = [
-    "[Desktop Entry]",
-    "Type=Application",
-    "Name=Paperweight",
-    `Exec=${exec}`,
-    "X-GNOME-Autostart-enabled=true",
-    "",
-  ].join("\n");
-
-  mkdirSync(join(filePath, ".."), { recursive: true });
-  writeFileSync(filePath, content);
-}
-
-export function applyAutoLaunch(enabled: boolean, minimized: boolean): void {
-  if (process.platform === "linux") {
-    applyLinuxAutostart(enabled, minimized);
-    return;
-  }
-
-  const { app } = getElectron();
-  app.setLoginItemSettings({
-    openAtLogin: enabled,
-    args: enabled && minimized ? ["--hidden"] : [],
-  });
-}
-
-export function wasLaunchedAsHidden(launchMinimized: boolean): boolean {
-  if (process.argv.includes("--hidden")) return true;
-  if (process.platform === "darwin" && launchMinimized) {
-      const { app } = getElectron();
-    return app.getLoginItemSettings().wasOpenedAtLogin;
-  }
-  return false;
 }
 
 // --- MCP setup ---

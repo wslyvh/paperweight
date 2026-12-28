@@ -7,7 +7,8 @@ import { autoUpdater } from "electron-updater";
 import { registerIpcHandlers } from "./ipc";
 import { startAllSyncs } from "./sync-manager";
 import { APP_CONFIG } from "@shared/config";
-import { applyAutoLaunch, wasLaunchedAsHidden, hasValidLicense } from "./services/settings";
+import { wasLaunchedAsHidden } from "./services/autoLaunch";
+import { hasValidLicense } from "./services/settings";
 import { getGlobalSetting } from "./services/globalSettings";
 import { initDb } from "./db";
 import { appLog } from "./utils/log";
@@ -181,13 +182,7 @@ app.whenReady().then(async () => {
     appLog.error("License validation failed:", err instanceof Error ? err.message : String(err));
   });
 
-  // Ensure OS login item state matches saved settings
-  const autoLaunch = storageState === "ready" && (getGlobalSetting("autoLaunch") ?? false);
-  const launchMinimized = storageState === "ready" && (getGlobalSetting("launchMinimized") ?? false);
-  if (!seedUserDataDir && storageState === "ready") applyAutoLaunch(autoLaunch, launchMinimized);
-
-  // Determine if we should start hidden (must be after DB is available)
-  startHidden = wasLaunchedAsHidden(launchMinimized);
+  startHidden = wasLaunchedAsHidden(storageState === "ready" && !!getGlobalSetting("launchMinimized"));
 
   const win = createWindow();
   appLog.info("Window created");
