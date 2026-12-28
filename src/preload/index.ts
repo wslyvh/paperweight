@@ -89,6 +89,9 @@ const api: ElectronAPI = {
   getVendorMessages: (vendorId, limit) =>
     ipcRenderer.invoke(IPC.getVendorMessages, vendorId, limit),
 
+  getMessageDetail: (messageId) =>
+    ipcRenderer.invoke(IPC.getMessageDetail, messageId),
+
   getEmailConnection: () => ipcRenderer.invoke(IPC.getEmailConnection),
 
   activateLicense: (key) => ipcRenderer.invoke(IPC.activateLicense, key),

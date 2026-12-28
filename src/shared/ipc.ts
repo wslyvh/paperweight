@@ -22,6 +22,7 @@ import type {
   PrivacyRequestResult,
   CaseMessageResult,
   Message,
+  MessageDetail,
   MessageType,
   McpSetup,
   PiiCompanyOrder,
@@ -75,6 +76,7 @@ export const IPC = {
   removeWhitelistEntry: "remove-whitelist-entry",
   getWhitelistEntries: "get-whitelist-entries",
   getVendorMessages: "get-vendor-messages",
+  getMessageDetail: "get-message-detail",
   getEmailConnection: "get-email-connection",
   activateLicense: "activate-license",
   getLicenseStatus: "get-license-status",
@@ -172,6 +174,7 @@ export interface ElectronAPI {
   removeWhitelistEntry: (value: string) => Promise<void>;
   getWhitelistEntries: () => Promise<WhitelistEntry[]>;
   getVendorMessages: (vendorId: number, limit: number) => Promise<Message[]>;
+  getMessageDetail: (messageId: string) => Promise<MessageDetail | undefined>;
   getEmailConnection: () => Promise<EmailConnection | null>;
   activateLicense: (key: string) => Promise<LicenseStatus>;
   getLicenseStatus: () => Promise<LicenseStatus>;

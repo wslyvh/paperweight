@@ -7,6 +7,7 @@ vi.mock("../credentials", () => ({ emailToFileKey: vi.fn() }));
 import { getDb, initDb } from "../db";
 import {
   getAllUnsubscribeMethodsForVendor,
+  getMessageDetail,
   getMessageById,
   getMessageIdsByVendor,
   insertActionLog,
@@ -460,4 +461,35 @@ it("persists relationship references and preserves them on a bodyless overlap", 
     analysis: analysis({ text: "Order number: 12345", references: { transaction: "12345" } }),
   }), vendor);
   expect(wholeRow("ref")).toMatchObject({ account_reference: null, transaction_reference: "12345" });
+});
+
+describe("getMessageDetail", () => {
+  it("returns stored plain text and metadata for a message", () => {
+    const vendorId = insertVendor("detail.example.test");
+    insertMessageVendor(fullMessage("detail-full", {
+      senderEmail: "hello@detail.example.test",
+    }), vendorId);
+
+    expect(getMessageDetail("detail-full")).toEqual({
+      id: "detail-full",
+      sender_email: "hello@detail.example.test",
+      sender_name: "Acme",
+      subject: "Order confirmation",
+      date: 1_700_000_000_000,
+      body_text: "Thanks for your order\n\nShip to: 10 Downing Street",
+      body_preview: "Thanks for your order Ship to: 10 Downing Street",
+      body_state: "available",
+    });
+  });
+
+  it("reports truncated text and returns undefined for unknown messages", () => {
+    const vendorId = insertVendor("truncated.example.test");
+    insertMessageVendor(fullMessage("detail-truncated", {
+      senderEmail: "hello@truncated.example.test",
+      bodyTruncated: true,
+    }), vendorId);
+
+    expect(getMessageDetail("detail-truncated")?.body_state).toBe("truncated");
+    expect(getMessageDetail("missing")).toBeUndefined();
+  });
 });
