@@ -102,6 +102,7 @@ import {
   getSyncStatus,
   markProfileAnalysisStale,
   startAllSyncs,
+  startPendingAnalysis,
   stopAllSyncs,
 } from "./sync-manager";
 import { UnreadableSecureFileError } from "./secureStorage";
@@ -218,6 +219,17 @@ describe("Refresh analysis scheduling", () => {
     expect(mockInvalidateAllAnalysisPasses).toHaveBeenCalledTimes(1);
     expect(mockWorkerInstances).toHaveLength(0);
     expect(getSyncStatus().analysisPending).toBe(true);
+  });
+
+  it("runs stale local analysis on startup without fetching mail and preserves a scheduled refresh", async () => {
+    mockPendingPaths.add(dbPath("person@example.com"));
+    startPendingAnalysis();
+    expect(mockWorkerInstances[0].workerData).toMatchObject({ mode: "profile-analysis", credentials: null });
+    const refresh = startAllSyncs();
+    mockPendingPaths.clear();
+    finishAnalysis(mockWorkerInstances[0]);
+    await refresh;
+    expect(mockWorkerInstances[1].workerData.mode).toBe("sync");
   });
 
   it("runs analysis only after Refresh sync finishes", async () => {

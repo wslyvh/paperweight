@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+vi.mock("./email", () => ({ sendEmail: vi.fn() }));
 vi.mock("../credentials", () => ({ emailToFileKey: vi.fn() }));
 vi.mock("../utils/log", () => {
   const l = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -8,9 +9,12 @@ vi.mock("../utils/log", () => {
 import { getDb, initDb } from "../db";
 import {
   enrichVendorCategories,
+  matchVendorCompanies,
+  getCompanyRelationship,
   queryVendors,
   updateVendorFlags,
 } from "./vendors";
+import { requestDefaults } from "./gdprActions";
 import type { PiiType } from "@shared/types";
 
 function insertVendor(domain: string): number {
@@ -65,6 +69,8 @@ beforeAll(() => {
     ATTACH DATABASE ':memory:' AS companies;
     CREATE TABLE companies.companies (
       slug TEXT PRIMARY KEY,
+      domains TEXT,
+      name TEXT,
       categories TEXT
     );
   `);
@@ -424,6 +430,48 @@ describe("Mailing Lists actionability", () => {
       expect.arrayContaining(["newsletter.example", "network.example"]),
     );
   });
+});
+
+it("removes name-only and ambiguous matches and keeps unique domains", () => {
+  const db = getDb();
+  db.exec(`INSERT INTO companies.companies(slug, domains) VALUES
+    ('one', 'one.test,shared.test'), ('two', 'shared.test')`);
+  for (const domain of ["one.test", "shared.test", "other.test"]) insertVendor(domain);
+  db.exec("UPDATE vendors SET company_slug = 'two'");
+  matchVendorCompanies();
+  expect(db.prepare("SELECT company_slug FROM vendors ORDER BY id").pluck().all()).toEqual(["one", null, null]);
+});
+
+it("scopes references to the alias and the latest profile-matched phone to the company", () => {
+  const db = getDb();
+  const id = insertVendor("shop.test");
+  for (const [i, value] of ["OLD123", "ABC456", "123456"].entries()) {
+    insertMsg(String(i), id, "shop.test");
+    db.prepare(`UPDATE messages SET received_address = 'alias@test.example', date = ?,
+      account_reference = ?, transaction_reference = ? WHERE id = ?`)
+      .run(i + 1, i < 2 ? value : null, i === 2 ? value : null, String(i));
+  }
+  insertFinding("0", "phone", "+31612345482");
+  db.exec("INSERT INTO global.profile_phones (number_raw, value_normalized) VALUES ('+31612345482', '+31612345482')");
+  expect(getCompanyRelationship(id)).toEqual({
+    references: [{ accountReference: "ABC456", transactionReference: "123456", address: "alias@test.example" }],
+    phoneSuffix: "482",
+  });
+  const defaults = () => requestDefaults(id, "shop.test", "access", "me@test.example").request;
+  expect(defaults()).toMatchObject({ reference: "ABC456", phoneSuffix: "482", requester: "alias@test.example" });
+
+  db.exec("UPDATE messages SET received_address = 'other@test.example' WHERE date < 3");
+  insertFinding("1", "phone", "+31612345123");
+  insertFinding("2", "phone", "+31612345999");
+  expect(defaults()).toMatchObject({ reference: "123456", phoneSuffix: "482" });
+  db.exec("INSERT INTO global.profile_phones (number_raw, value_normalized) VALUES ('+31612345123', '+31612345123')");
+  expect(defaults().phoneSuffix).toBe("123");
+
+  db.exec("UPDATE messages SET received_address = NULL");
+  expect(defaults()).toMatchObject({ reference: undefined, phoneSuffix: "123" });
+  expect(getCompanyRelationship(insertVendor("unrelated.test")).phoneSuffix).toBeUndefined();
+  db.exec("DELETE FROM global.profile_phones");
+  expect(defaults().phoneSuffix).toBeUndefined();
 });
 
 describe("enrichVendorCategories", () => {

@@ -9,6 +9,7 @@ export interface EmailTemplate {
   accessSubject: string;
   access: string;
   accountRefLabel: string;
+  phoneLabel: string;
   reminder: string;
   followup: string;
 }

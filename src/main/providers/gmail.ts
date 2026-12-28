@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { EmailProvider, EmailMessage, EmailConnection } from "./types";
 import { loadCredentials, saveCredentials } from "../credentials";
 import { buildRfc822Message, runLoopbackAuth } from "./utils";
-import { analyzeMessage } from "@paperweight/analysis";
+import { analyzeMessage, deliveryFailure } from "@paperweight/analysis";
 import type { AnalyzeOptions, RawMessage } from "@paperweight/analysis";
 import { BODY_TEXT_MAX_LENGTH } from "@shared/config";
 import { headerRecord } from "@shared/utils";
@@ -210,8 +210,7 @@ export async function fetchGmailProfileEmail(
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!resp.ok) {
-      const body = await resp.text().catch(() => "");
-      authLog.error(`Gmail profile fetch failed (${resp.status}): ${body}`);
+      authLog.error("Gmail profile fetch failed");
       return undefined;
     }
     const profile = await resp.json() as { emailAddress?: string };
@@ -219,8 +218,8 @@ export async function fetchGmailProfileEmail(
       authLog.error("Gmail profile response missing emailAddress");
     }
     return profile.emailAddress;
-  } catch (err) {
-    authLog.error("Gmail profile fetch threw:", err instanceof Error ? err.message : String(err));
+  } catch {
+    authLog.error("Gmail profile fetch failed");
     return undefined;
   }
 }
@@ -250,6 +249,7 @@ function base64UrlDecode(str: string): string {
 }
 
 type MimePart = {
+  headers?: { name: string; value: string }[];
   mimeType: string;
   body?: { data?: string };
   parts?: MimePart[];
@@ -331,6 +331,11 @@ async function parseGmailMessage(
     maxTextLength: BODY_TEXT_MAX_LENGTH,
   });
 
+  const parts = msg.payload.parts ?? [];
+  const report = extractPartByMime(parts, "message/delivery-status");
+  const original = parts.find(p => p.mimeType === "message/rfc822");
+  const originalHeaders = original?.parts?.[0]?.headers?.map(h => `${h.name}: ${h.value}`).join("\n")
+    || extractPartByMime(parts, "text/rfc822-headers") || extractPartByMime(parts, "message/rfc822");
   const internalDate = parseInt(msg.internalDate, 10);
   const date = !isNaN(internalDate)
     ? internalDate
@@ -347,6 +352,7 @@ async function parseGmailMessage(
     senderEmail,
     senderName,
     headersJson: JSON.stringify(pairs),
+    deliveryFailure: report ? deliveryFailure(report, originalHeaders, getHeader("In-Reply-To")) : undefined,
     sizeBytes: msg.sizeEstimate ?? 0,
     analysis,
     bodyTruncated: analysis.textTruncated || undefined,
@@ -417,8 +423,8 @@ export function createGmailProvider(
 
           emailMessages.push(await parseGmailMessage(msg, analysisOptions));
           onProgress?.(emailMessages.length, estimatedTotal);
-        } catch (err) {
-          syncLog.error(`Failed to fetch message ${msgRef.id}:`, err instanceof Error ? err.message : String(err));
+        } catch {
+          syncLog.error("Failed to fetch Gmail message");
         }
       }
 

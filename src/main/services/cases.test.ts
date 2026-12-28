@@ -21,6 +21,7 @@ import {
   linkGdprCaseMessage,
   queryGdprCases,
   reopenGdprCase,
+  recordDeliveryFailure,
   syncCaseRepliesForVendors,
   unlinkGdprCaseMessage,
 } from "./cases";
@@ -39,7 +40,39 @@ beforeAll(() => {
   initDb(":memory:", "/nonexistent", "/nonexistent");
 });
 
+it("attributes permanent failure to the original company once and suppresses escalation", () => {
+  const vendorId = insertVendor("bounced.test");
+  const failure = { recipient: "privacy@bounced.test", originalId: "<original@test>" };
+  const { id } = createGdprCase({
+    vendorId, requestType: "access", openedAt: daysAgo(90),
+    recipientEmail: failure.recipient, sentMessageId: failure.originalId,
+  });
+  recordDeliveryFailure({ ...failure, recipient: "other@bounced.test" }, "wrong");
+  expect(getGdprCaseById(id)?.nextAction).toBe("escalate");
+  recordDeliveryFailure(failure, "notice");
+  recordDeliveryFailure(failure, "notice");
+  const detail = getGdprCaseById(id)!;
+  expect(detail.events.filter(e => e.actionType === "delivery_failed")).toHaveLength(1);
+  expect(detail.nextAction).toBeUndefined();
+  expect(queryGdprCases({ vendorId })[0]).toMatchObject({ deliveryFailed: true, status: "active" });
+  closeGdprCase(id);
+  expect(getGdprCaseById(id)?.outcome).toBe("delivery_failed");
+});
+
 describe("createGdprCase / getGdprCaseById", () => {
+  it("keeps the original address for reminders and falls back to the company address for legacy cases", () => {
+    const vendorId = insertVendor("aliases.test");
+    const original = createGdprCase({
+      vendorId, requestType: "access", accountEmail: "first@example.test",
+    });
+    const legacy = createGdprCase({ vendorId, requestType: "deletion" });
+    getDb().prepare("UPDATE vendors SET account_email = ? WHERE id = ?").run("second@example.test", vendorId);
+
+    expect(getGdprCaseById(original.id)?.accountEmail).toBe("first@example.test");
+    expect(queryGdprCases({ vendorId }).find(c => c.id === original.id)?.accountEmail).toBe("first@example.test");
+    expect(getGdprCaseById(legacy.id)?.accountEmail).toBe("second@example.test");
+  });
+
   it("creates a case with a request_sent event holding the evidence copy", () => {
     const vendorId = insertVendor("acme.com");
     const created = createGdprCase({

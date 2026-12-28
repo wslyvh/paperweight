@@ -7,6 +7,7 @@ export const ACTION_LABELS: Record<ActivityEntry["actionType"], string> = {
   gdpr_request_sent: "GDPR request sent",
   reminder_sent: "Reminder sent",
   followup_sent: "Follow-up sent",
+  delivery_failed: "Delivery failed",
   reply_received: "Reply received",
   case_message_linked: "Added to case",
   escalated: "Escalated to authority",
@@ -20,6 +21,7 @@ export const ACTION_COLORS: Record<ActivityEntry["actionType"], string> = {
   gdpr_request_sent: "text-primary",
   reminder_sent: "text-primary",
   followup_sent: "text-primary",
+  delivery_failed: "text-error",
   reply_received: "text-success",
   case_message_linked: "text-success",
   escalated: "text-warning",
@@ -52,6 +54,7 @@ export const REQUEST_TYPE_BADGES: Record<GdprRequestType, string> = {
 export const CASE_CLOSED_BADGE = "badge-soft";
 
 export const CASE_OUTCOME_LABELS: Record<GdprCaseOutcome, string> = {
+  delivery_failed: "Delivery failed",
   resolved: "Resolved",
   escalated: "Escalated",
 };

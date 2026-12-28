@@ -49,7 +49,7 @@ export default function Dashboard() {
     setTrend(trendData);
     setAccount(accountData);
     setActiveCasesCount(activeCases.length);
-    setDueCases(activeCases.filter((c) => c.nextAction));
+    setDueCases(activeCases.filter((c) => c.nextAction || c.deliveryFailed));
     setLoading(false);
   };
 

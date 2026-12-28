@@ -160,27 +160,8 @@ const api: ElectronAPI = {
   sendEmail: (to, subject, body, inReplyTo) =>
     ipcRenderer.invoke(IPC.sendEmail, to, subject, body, inReplyTo),
 
-  sendPrivacyRequest: (
-    vendorId,
-    companyKey,
-    requestType,
-    recipientOverride,
-    accountIdentifier,
-    languageOverride,
-    sentMessageId,
-    recordOnly,
-  ) =>
-    ipcRenderer.invoke(
-      IPC.sendPrivacyRequest,
-      vendorId,
-      companyKey,
-      requestType,
-      recipientOverride,
-      accountIdentifier,
-      languageOverride,
-      sentMessageId,
-      recordOnly,
-    ),
+  requestDefaults: (id, key, type) => ipcRenderer.invoke(IPC.requestDefaults, id, key, type),
+  sendPrivacyRequest: (request, recovery) => ipcRenderer.invoke(IPC.sendPrivacyRequest, request, recovery),
 
   sendCaseMessage: (caseId, action, recordOnly, sentMessageId) =>
     ipcRenderer.invoke(IPC.sendCaseMessage, caseId, action, recordOnly, sentMessageId),

@@ -24,7 +24,7 @@ import {
   getSetting,
   saveSetting,
 } from "./settings";
-import { syncCaseRepliesForVendors } from "./cases";
+import { recordDeliveryFailure, syncCaseRepliesForVendors } from "./cases";
 import { loadCredentials } from "../credentials";
 import { getProvider } from "../providers/ProviderFactory";
 import { friendlyConnectionError } from "../providers/utils";
@@ -146,6 +146,7 @@ function processMessagesBatch(messages: EmailMessage[]): void {
   );
 
   for (const msg of messages) {
+    if (msg.deliveryFailure) recordDeliveryFailure(msg.deliveryFailure, msg.id);
     if (accountEmail && msg.senderEmail.toLowerCase() === accountEmail)
       continue;
 

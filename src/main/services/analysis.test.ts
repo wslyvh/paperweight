@@ -23,7 +23,8 @@ vi.mock("../utils/log", () => {
 // The full engine imports ESM (htmlparser2/franc) the CJS jest runner can't
 // load. Stub that package boundary for analysis/version wiring; the address
 // correction tests below import detectPii directly for the real detector handoff.
-vi.mock("@paperweight/analysis", () => ({
+vi.mock("@paperweight/analysis", async () => ({
+  ...await import("../../../analysis/src/detect/references"),
   ENGINE_VERSION: "test-v1",
   analyzeText: vi.fn(),
   analyzeMessage: vi.fn(),
@@ -195,6 +196,23 @@ describe("getKnownPiiValues", () => {
 });
 
 describe("runAnalysisPass", () => {
+  it("backfills references offline from stored subjects and bodies without changing message types", async () => {
+    const vendor = insertVendor();
+    insertMsg("body", vendor, { analysis_version: "old", body_text: "Klantnummer: C1234" });
+    insertMsg("subject", vendor, { body_text: null, body_state: "missing" });
+    getDb().exec("UPDATE messages SET subject = 'Order number: A98765', type = 'update'");
+    resolveWith([]);
+    expect(await runAnalysisPass()).toBe(1);
+    expect(getDb().prepare(
+      "SELECT type, account_reference, transaction_reference FROM messages ORDER BY id",
+    ).all()).toEqual([
+      { type: "update", account_reference: "C1234", transaction_reference: "A98765" },
+      { type: "update", account_reference: null, transaction_reference: "A98765" },
+    ]);
+    expect(versionOf("subject")).toBeNull();
+    expect(await runAnalysisPass()).toBe(0);
+  });
+
   it("persists mapped findings and stamps analysis_version", async () => {
     const vid = insertVendor();
     insertMsg("m1", vid);

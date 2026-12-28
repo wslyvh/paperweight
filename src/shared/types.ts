@@ -340,6 +340,7 @@ export type ActionType =
   | "gdpr_request_sent"
   | "reminder_sent"
   | "followup_sent"
+  | "delivery_failed"
   | "reply_received"
   | "case_message_linked"
   | "escalated"
@@ -368,7 +369,7 @@ export interface ActivityEntry {
 export type GdprRequestType = "access" | "deletion";
 // Derived from closed_at, not stored: a case is closed when closed_at is set.
 export type GdprCaseStatus = "active" | "closed";
-export type GdprCaseOutcome = "resolved" | "escalated";
+export type GdprCaseOutcome = "resolved" | "escalated" | "delivery_failed";
 export type GdprCaseAction = "reminder" | "followup" | "escalate";
 
 export interface GdprCase {
@@ -389,6 +390,7 @@ export interface GdprCaseSummary extends GdprCase {
   /** From vendors.account_email — identity for reminder/follow-up copy. */
   accountEmail?: string;
   nextAction?: GdprCaseAction;
+  deliveryFailed?: boolean;
   /** True when a reply/link event landed after the case was last opened. */
   hasUnseenReply: boolean;
 }
@@ -401,6 +403,7 @@ export interface GdprCaseDetail extends GdprCaseSummary {
 
 export interface CreateGdprCaseInput {
   vendorId: number;
+  accountEmail?: string;
   requestType: GdprRequestType;
   recipientEmail?: string;
   sentMessageId?: string;
@@ -409,7 +412,25 @@ export interface CreateGdprCaseInput {
   body?: string;
 }
 
+export interface PrivacyRequest {
+  vendorId: number;
+  companyKey: string;
+  requestType: GdprRequestType;
+  requester: string;
+  recipient: string;
+  language: string;
+  userName: string;
+  reference?: string;
+  phoneSuffix?: string;
+}
+
+export interface RequestDefaults {
+  request: PrivacyRequest;
+  active: boolean;
+}
+
 export interface PrivacyRequestResult {
+  mailboxUnavailable?: boolean;
   status:
     | "sent"
     | "failed"
@@ -460,7 +481,17 @@ export interface UnsubscribeEntry {
   senderEmail?: string;
 }
 
+export interface CompanyRelationship {
+  references: Array<{
+    address: string | null;
+    accountReference?: string;
+    transactionReference?: string;
+  }>;
+  phoneSuffix?: string;
+}
+
 export interface VendorDetail {
+  relationship: CompanyRelationship;
   vendor: Vendor;
   company?: Company;
   senders: Array<{ sender_email: string; sender_name?: string; message_count: number }>;

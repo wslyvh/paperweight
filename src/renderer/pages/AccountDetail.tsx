@@ -3,6 +3,7 @@ import { useEffect, useCallback, useState, type ReactNode } from "react";
 import { useParams, useNavigate, useLocation } from "react-router";
 import type {
   VendorDetail,
+  PrivacyRequest,
   VendorQuery,
   Message,
   UnsubscribeEntry,
@@ -15,17 +16,14 @@ import {
   formatAbsoluteDate,
   formatBytes,
 } from "@shared/formatting";
+import { LANGUAGES } from "@shared/gdpr/resolution";
+import { buildRequestEmail } from "@shared/gdpr/templates";
 import {
-  LANGUAGES,
-  detectLanguageFromDomain,
-} from "@shared/gdpr/resolution";
-import {
-  buildDeletionEmail,
-  buildAccessEmail,
-} from "@shared/gdpr/templates";
-import {
-  isNoReplyEmail,
-  pickGdprContactEmail,
+  ancientAccountWarning,
+  requestContactDefaults,
+  relationshipFields,
+  validAddress,
+  validRecipient,
 } from "@shared/gdpr/contact";
 import { RISK_CATEGORIES, RISK_LEVELS } from "@shared/vendor-risk";
 import { getRootDomain, parseMailto, PAPERWEIGHT_UNSUB_BODY } from "@shared/utils";
@@ -60,7 +58,6 @@ const RISK_BADGE_CLASS: Record<string, string> = {
 };
 
 const TWO_YEARS_MS = 2 * 365.25 * 24 * 60 * 60 * 1000;
-const TEN_YEARS_MS = 10 * 365.25 * 24 * 60 * 60 * 1000;
 const CLEANUP_GUIDE_URL = `${APP_CONFIG.WEBSITE}/guides/email-cleanup-tools-compared#the-tools`;
 
 function tabClass(active: boolean): string {
@@ -311,6 +308,7 @@ export default function AccountDetail() {
       restoreState: Record<string, unknown>;
     };
     openDataTab?: boolean;
+    retryType?: "access" | "deletion";
   } | null;
 
   const accountNav = locState?.accountNav ?? null;
@@ -320,8 +318,8 @@ export default function AccountDetail() {
   const [riskOpen, setRiskOpen] = useState(false);
   const [breachOpen, setBreachOpen] = useState(false);
   const [copiedField, setCopiedField] = useState<"to" | "subject" | "body" | null>(null);
-  const [dataRequestType, setDataRequestType] = useState<"access" | "deletion">("deletion");
-  const [accountIdentifier, setAccountIdentifier] = useState("");
+  const [dataRequestType, setDataRequestType] = useState<"access" | "deletion">(locState?.retryType ?? "deletion");
+  const [editedReference, setAccountIdentifier] = useState<string>();
   const [emailLanguage, setEmailLanguage] = useState("en");
   const [userName, setUserName] = useState("");
   const [requestEmail, setRequestEmail] = useState("");
@@ -351,7 +349,7 @@ export default function AccountDetail() {
   const [selectedWhitelistValues, setSelectedWhitelistValues] = useState<Set<string>>(new Set());
   const [whitelistLoading, setWhitelistLoading] = useState(false);
   const [whitelistEntries, setWhitelistEntries] = useState<WhitelistEntry[]>([]);
-  const [gdprSendOpen, setGdprSendOpen] = useState<"send" | "record">();
+  const [confirmation, setConfirmation] = useState<{ mode: "send" | "record"; request: PrivacyRequest }>();
   const [gdprSendError, setGdprSendError] = useState<string>();
   const [pendingGdprRecord, setPendingGdprRecord] = useState<GdprSendRecovery>();
   const [vendorCases, setVendorCases] = useState<GdprCaseSummary[]>([]);
@@ -360,7 +358,7 @@ export default function AccountDetail() {
   useEffect(() => {
     if (!groupKey) return;
     setLoading(true);
-    setAccountIdentifier("");
+    setAccountIdentifier(undefined);
     setRequestEmail("");
     setCopiedField(null);
     setDoneIds(new Set());
@@ -372,7 +370,7 @@ export default function AccountDetail() {
     setDeleteError(undefined);
     setWhitelistModalOpen(false);
     setSelectedWhitelistValues(new Set());
-    setGdprSendOpen(undefined);
+    setConfirmation(undefined);
     setGdprSendError(undefined);
     setPendingGdprRecord(undefined);
     setVendorCases([]);
@@ -386,23 +384,14 @@ export default function AccountDetail() {
         setDetail(d);
         setWhitelistEntries(entries);
         setCanSend(canAccountSend(accountInfo));
-        setEmailLanguage(detectLanguageFromDomain(d.vendor.root_domain));
+        const defaults = requestContactDefaults(d, d.user_email ?? "");
+        setEmailLanguage(defaults.language);
         setBreachOpen(
           d.vendor.breachInfo?.some((b) => b.likelyAffected) ?? false,
         );
-        if (settings.userName) setUserName(settings.userName);
-        // Prefer what the headers show this vendor actually writes to, most
-        // recent first. An address the user set by hand still wins.
-        setRequestEmail(
-          d.vendor.account_email
-            ?? d.receivedAddresses[0]?.address
-            ?? d.user_email
-            ?? "",
-        );
-        const candidate = pickGdprContactEmail(d.company, d.senders);
-        setRecipientEmail(
-          candidate && !isNoReplyEmail(candidate) ? candidate : "",
-        );
+        setUserName(settings.userName ?? "");
+        setRequestEmail(defaults.requester);
+        setRecipientEmail(locState?.retryType ? "" : defaults.recipient);
         const cases = await window.api.queryGdprCases({ vendorId: d.vendor.id });
         setVendorCases(cases);
       })
@@ -487,6 +476,13 @@ export default function AccountDetail() {
     });
   };
 
+  const requesterEmail = requestEmail.trim();
+  function changeAccountEmail(value: string) {
+    setRequestEmail(value);
+    setAccountIdentifier(undefined);
+    setCopiedField(null);
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -545,15 +541,18 @@ export default function AccountDetail() {
   const hasRiskDetails =
     !!catInfo || !!(company?.runs && company.runs.length > 0);
 
-  const contactEmail = pickGdprContactEmail(company, senders);
-  const requesterEmail = requestEmail.trim();
-  const canBuildRequest = requesterEmail.includes("@");
-  const deletionEmail = canBuildRequest
-    ? buildDeletionEmail(requesterEmail, accountIdentifier || undefined, emailLanguage, userName || undefined)
-    : undefined;
-  const accessEmail = canBuildRequest
-    ? buildAccessEmail(requesterEmail, accountIdentifier || undefined, emailLanguage, userName || undefined)
-    : undefined;
+  const fields = relationshipFields(detail.relationship, requesterEmail);
+  const accountIdentifier = editedReference ?? fields.reference ?? "";
+  const canBuildRequest = validAddress(requesterEmail);
+  const canSubmit = canBuildRequest && validRecipient(recipientEmail) && !actionLoading;
+  const request: PrivacyRequest = confirmation?.request ?? {
+    vendorId: vendor.id, companyKey: decodeURIComponent(groupKey ?? ""), requestType: dataRequestType,
+    requester: requesterEmail, recipient: recipientEmail, userName, language: emailLanguage,
+    reference: accountIdentifier || undefined, phoneSuffix: fields.phoneSuffix,
+  };
+  const recovery = isGdprSendRecovery(pendingGdprRecord, request.companyKey, dataRequestType)
+    ? pendingGdprRecord : undefined;
+  const requestEmailContent = canBuildRequest ? buildRequestEmail(request) : undefined;
 
   const domainUrl = company?.web
     ? company.web
@@ -683,7 +682,7 @@ export default function AccountDetail() {
   // Action item derivation
   const now = Date.now();
   const twoYearsAgo = now - TWO_YEARS_MS;
-  const tenYearsAgo = now - TEN_YEARS_MS;
+  const ancientWarning = ancientAccountWarning(vendor);
 
   const activeBulkMessages = detail.bulkMessages.filter(
     (m) => m.date > twoYearsAgo && m.status == null
@@ -694,7 +693,7 @@ export default function AccountDetail() {
   // Ancient: last seen > 10yr ago — company may no longer exist, so suggest verifying first.
   // Stale: last seen > 2yr ago (but not ancient) — deletion request is the right move.
   // No has_account requirement because transaction/notification emails are often classified as "personal" not "account".
-  const isAncientAccount = !!(vendor.last_seen && vendor.last_seen < tenYearsAgo && totalCount >= 5);
+  const isAncientAccount = !!ancientWarning;
   const isStaleAccount = !!(vendor.last_seen && vendor.last_seen < twoYearsAgo && !isAncientAccount && totalCount >= 5);
   const allEmailsAreMarketing = bulkCount > 0 && bulkCount === totalCount;
   const showDeleteMarketing = allEmailsAreMarketing;
@@ -1041,20 +1040,21 @@ export default function AccountDetail() {
 
   const handleRecordRequest = async (): Promise<void> => {
     if (!allowAction("curate")) return;
-    const email = dataRequestType === "access" ? accessEmail : deletionEmail;
-    if (!email || !recipientEmail || !detail || !canBuildRequest) return;
+    const email = requestEmailContent;
+    if (!email || !canSubmit) return;
     setActionLoading(true);
     setGdprSendError(undefined);
     try {
       await persistAccountEmail();
       const created = await window.api.createGdprCase({
-        vendorId: detail.vendor.id,
-        requestType: dataRequestType,
-        recipientEmail,
+        vendorId: request.vendorId,
+        requestType: request.requestType,
+        accountEmail: request.requester,
+        recipientEmail: request.recipient,
         subject: email.subject,
         body: email.body,
       });
-      setGdprSendOpen(undefined);
+      setConfirmation(undefined);
       navigate(`/cases/${created.id}`);
     } catch (err) {
       setGdprSendError(errText(err, "Could not record the sent request."));
@@ -1065,30 +1065,22 @@ export default function AccountDetail() {
 
   const handleGdprSend = async (): Promise<void> => {
     if (!allowAction("execute")) return;
-    const email = dataRequestType === "access" ? accessEmail : deletionEmail;
-    if (!email || !recipientEmail || !detail || !canBuildRequest || !groupKey) return;
-    const recovering = isGdprSendRecovery(pendingGdprRecord, groupKey, dataRequestType);
+    if (!canSubmit) return;
     const origin = viewedMailboxEmail();
     setActionLoading(true);
     setGdprSendError(undefined);
     try {
       try {
         requireSameMailbox(origin);
-        await persistAccountEmail();
+        if (!recovery) await persistAccountEmail();
       } catch (err) {
         setGdprSendError(errText(err, "Could not save the account email."));
         return;
       }
       requireSameMailbox(origin);
+      const original = recovery?.request ?? request;
       const result = await window.api.sendPrivacyRequest(
-        detail.vendor.id,
-        decodeURIComponent(groupKey),
-        dataRequestType,
-        recipientEmail,
-        accountIdentifier || undefined,
-        emailLanguage,
-        recovering ? pendingGdprRecord.messageId : undefined,
-        recovering,
+        original, recovery ? { messageId: recovery.messageId } : undefined,
       );
       if (result.status === "failed") {
         setGdprSendError("Could not send the request.");
@@ -1104,18 +1096,17 @@ export default function AccountDetail() {
       }
       if (result.status === "sent_case_failed") {
         setPendingGdprRecord({
-          groupKey,
-          requestType: dataRequestType,
+          request: original,
           messageId: result.messageId,
         });
-        setGdprSendError("Request sent, but opening the case failed. Don't resend.");
+        setGdprSendError("Could not save the case.");
         return;
       }
       if (result.status !== "sent" || result.caseId === undefined) {
         setGdprSendError("Could not send the request.");
         return;
       }
-      setGdprSendOpen(undefined);
+      setConfirmation(undefined);
       setPendingGdprRecord(undefined);
       navigate(`/cases/${result.caseId}`);
     } catch (err) {
@@ -1433,11 +1424,8 @@ export default function AccountDetail() {
                   if (anyLikelyAffected) {
                     parts.push(`This sender was involved in a data breach that likely included your account. Your personal data may be at risk, so it is worth reviewing what was exposed and taking steps to protect yourself.`);
                   }
-                  if (isAncientAccount) {
-                    const yearsAgo = vendor.last_seen
-                      ? Math.round((now - vendor.last_seen) / (365.25 * 24 * 60 * 60 * 1000))
-                      : null;
-                    parts.push(`This sender last emailed you${yearsAgo ? ` over ${yearsAgo} years` : " a very long time"} ago. They may no longer exist, so it's worth checking before taking any further action.`);
+                  if (ancientWarning) {
+                    parts.push(ancientWarning);
                   } else if (isStaleAccount) {
                     const yearsAgo = vendor.last_seen
                       ? Math.round((now - vendor.last_seen) / (365.25 * 24 * 60 * 60 * 1000))
@@ -1603,13 +1591,13 @@ export default function AccountDetail() {
               >
                 Open privacy form <ExternalLink className="w-3.5 h-3.5" />
               </button>
-              {contactEmail && (deletionEmail || accessEmail) && <hr className="border-base-100 mt-2 mb-4" />}
+              {recipientEmail && requestEmailContent && <hr className="border-base-100 mt-2 mb-4" />}
             </>
           )}
 
           {(user_email || canBuildRequest) ? (
             <>
-              {!company && (
+              {(!company || recipientEmail !== company.email?.trim()) && (
                 <p className="text-base-content/50 text-xs">
                   This contact address is not verified. We recommend checking their privacy policy before sending a request.
                 </p>
@@ -1645,7 +1633,7 @@ export default function AccountDetail() {
                     className="input input-bordered input-sm"
                     placeholder="you@example.com"
                     value={requestEmail}
-                    onChange={(e) => { setRequestEmail(e.target.value); setCopiedField(null); }}
+                    onChange={(e) => { changeAccountEmail(e.target.value); }}
                     onBlur={() => { void persistAccountEmail().catch(() => undefined); }}
                   />
                   <span
@@ -1672,8 +1660,7 @@ export default function AccountDetail() {
                           }`}
                           title={`${entry.message_count} message${entry.message_count === 1 ? "" : "s"}, last on ${new Date(entry.last_seen).toLocaleDateString()}`}
                           onClick={() => {
-                            setRequestEmail(entry.address);
-                            setCopiedField(null);
+                            changeAccountEmail(entry.address);
                             void persistAccountEmail(entry.address).catch(
                               () => undefined,
                             );
@@ -1711,7 +1698,7 @@ export default function AccountDetail() {
                 </div>
               </div>
               {(() => {
-                const email = dataRequestType === "access" ? accessEmail : deletionEmail;
+                const email = requestEmailContent;
                 if (!email) return null;
                 return (
                   <>
@@ -1721,13 +1708,9 @@ export default function AccountDetail() {
                         <input
                           type="email"
                           className="input input-bordered input-sm font-mono w-full max-w-md"
-                          placeholder={
-                            contactEmail && isNoReplyEmail(contactEmail)
-                              ? `${contactEmail} is a no-reply address`
-                              : "recipient@example.com"
-                          }
+                          placeholder="recipient@example.com"
                           value={recipientEmail}
-                          onChange={(e) => { setRecipientEmail(e.target.value); setCopiedField(null); }}
+                          onChange={(e) => { setRecipientEmail(e.target.value.trim()); setCopiedField(null); }}
                         />
                         <button
                           className="btn btn-ghost btn-xs px-1"
@@ -1761,14 +1744,14 @@ export default function AccountDetail() {
                     <div className="flex items-center gap-2">
                       <button
                         className="btn btn-primary btn-sm"
-                        disabled={!recipientEmail || !canBuildRequest || actionLoading || !canSend}
+                        disabled={!canSubmit || !canSend}
                         onClick={() => {
                           if (!allowAction("execute")) return;
                           setGdprSendError(undefined);
-                          setGdprSendOpen("send");
+                          setConfirmation({ mode: "send", request });
                         }}
                       >
-                        Send request
+                        {recovery ? "Retry recording" : "Send request"}
                       </button>
                       <button
                         className="btn btn-neutral btn-sm gap-1"
@@ -1779,11 +1762,11 @@ export default function AccountDetail() {
                       </button>
                       <button
                         className="btn btn-ghost btn-sm"
-                        disabled={!recipientEmail || !canBuildRequest || actionLoading}
+                        disabled={!canSubmit}
                         onClick={() => {
                           if (!allowAction("curate")) return;
                           setGdprSendError(undefined);
-                          setGdprSendOpen("record");
+                          setConfirmation({ mode: "record", request });
                         }}
                       >
                         I sent this today
@@ -2051,36 +2034,35 @@ export default function AccountDetail() {
       )}
 
       {/* GDPR send confirm modal */}
-      {gdprSendOpen && (
+      {confirmation && (
         <ActionModal
           isOpen
-          title={gdprSendOpen === "record" ? "Record sent request" : dataRequestType === "access" ? "Send access request" : "Send deletion request"}
-          confirmLabel={
-            isGdprSendRecovery(pendingGdprRecord, groupKey, dataRequestType) || gdprSendOpen === "record"
-              ? "Record request"
-              : "Send"
-          }
+          title={confirmation.mode === "record" || recovery ? "Record sent request"
+            : dataRequestType === "access" ? "Send access request" : "Send deletion request"}
+          confirmLabel={confirmation.mode === "record" || recovery ? "Record request" : "Send"}
           confirmVariant="primary"
-          onConfirm={gdprSendOpen === "record" ? handleRecordRequest : handleGdprSend}
-          onCancel={() => { if (!actionLoading) { setGdprSendOpen(undefined); } }}
+          onConfirm={confirmation.mode === "record" ? handleRecordRequest : handleGdprSend}
+          onCancel={() => { if (!actionLoading) { setConfirmation(undefined); } }}
           loading={actionLoading}
           error={gdprSendError}
         >
-          {gdprSendOpen === "record" ? (
+          {actionLoading ? (
+            <p role="status">{recovery || confirmation.mode === "record" ? "Recording request…" : "Sending request and opening case…"}</p>
+          ) : confirmation.mode === "record" ? (
             <p>
               Confirm that you sent the displayed request to <strong>{recipientEmail}</strong> today.
               Paperweight will save a local case with today as the request date.
             </p>
+          ) : recovery ? (
+            <p>Sent to <strong>{recovery.request.recipient}</strong>. Retry recording to open the case without sending another email.</p>
           ) : (
-            <p>
-              {isGdprSendRecovery(pendingGdprRecord, groupKey, dataRequestType)
-                ? <>The request was sent to <strong>{recipientEmail}</strong>. Recording it locally failed — retry recording only, don't send again.</>
-                : <>
-              Paperweight will send this request from your account to{" "}
-              <strong>{recipientEmail}</strong> and open a case to track the
-              response deadlines.
-                </>}
-            </p>
+            <>
+              {ancientWarning && <p className="text-warning">{ancientWarning}</p>}
+              {user_email && user_email.toLowerCase() !== requesterEmail.toLowerCase() && (
+                <p>This sends from {user_email} and identifies your account as {requesterEmail}.</p>
+              )}
+              <p>Paperweight will send this request to <strong>{recipientEmail}</strong> and open a case to track the response deadlines.</p>
+            </>
           )}
         </ActionModal>
       )}

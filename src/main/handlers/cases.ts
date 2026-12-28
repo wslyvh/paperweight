@@ -5,6 +5,7 @@ import type {
   CreateGdprCaseInput,
   GdprCaseStatus,
   GdprRequestType,
+  PrivacyRequest,
 } from "@shared/types";
 import {
   closeGdprCase,
@@ -19,7 +20,7 @@ import {
   reopenGdprCase,
   unlinkGdprCaseMessage,
 } from "../services/cases";
-import { sendCaseMessage, sendPrivacyRequest } from "../services/gdprActions";
+import { requestDefaults, sendCaseMessage, sendPrivacyRequest } from "../services/gdprActions";
 import { getActiveEmail } from "../credentials";
 
 function isRequestType(value: unknown): value is GdprRequestType {
@@ -27,51 +28,31 @@ function isRequestType(value: unknown): value is GdprRequestType {
 }
 
 export function registerCaseHandlers(): void {
-  handle(
-    IPC.sendPrivacyRequest,
-    async (
-      _e,
-      vendorId: unknown,
-      companyKey: unknown,
-      requestType: unknown,
-      recipientOverride?: unknown,
-      accountIdentifier?: unknown,
-      languageOverride?: unknown,
-      sentMessageId?: unknown,
-      recordOnly?: unknown,
-    ) => {
-      if (typeof vendorId !== "number") throw new Error("Invalid vendor id");
-      if (!isString(companyKey) || !companyKey) throw new Error("Invalid company key");
-      if (!isRequestType(requestType)) throw new Error("Invalid request type");
-      if (recipientOverride !== undefined && (!isString(recipientOverride) || !recipientOverride.includes("@"))) {
-        throw new Error("Invalid recipient");
-      }
-      if (accountIdentifier !== undefined && !isString(accountIdentifier)) {
-        throw new Error("Invalid account identifier");
-      }
-      if (languageOverride !== undefined && !isString(languageOverride)) {
-        throw new Error("Invalid language");
-      }
-      if (sentMessageId !== undefined && !isString(sentMessageId)) {
-        throw new Error("Invalid sent message id");
-      }
-      const mailbox = getActiveEmail();
-      if (!mailbox) throw new Error("No mailbox");
-      const skipSend = recordOnly === true || Boolean(sentMessageId);
-      return sendPrivacyRequest(
-        vendorId,
-        companyKey,
-        requestType,
-        mailbox,
-        recipientOverride,
-        accountIdentifier,
-        languageOverride,
-        skipSend ? undefined : async () => "confirmed",
-        isString(sentMessageId) ? sentMessageId : undefined,
-        skipSend,
-      );
-    },
-  );
+  handle(IPC.requestDefaults, (_e, id, key, type) => {
+    const mailbox = getActiveEmail();
+    if (!mailbox || typeof id !== "number" || !isString(key) || !isRequestType(type)) {
+      throw new Error("Invalid request");
+    }
+    return requestDefaults(id, key, type, mailbox);
+  });
+
+  handle(IPC.sendPrivacyRequest, (_e, request: PrivacyRequest, recovery?: { messageId?: string }) => {
+    const mailbox = getActiveEmail();
+    if (!mailbox) throw new Error("No mailbox");
+    if (!request || !Number.isInteger(request.vendorId) || !isRequestType(request.requestType)
+      || !isString(request.companyKey) || !request.companyKey
+      || !isString(request.recipient) || !isString(request.requester)
+      || !isString(request.language) || !isString(request.userName)
+      || (request.reference !== undefined && !isString(request.reference))
+      || (request.phoneSuffix !== undefined && (!isString(request.phoneSuffix) || !/^\d{3}$/.test(request.phoneSuffix)))
+      || (recovery?.messageId !== undefined && !isString(recovery.messageId))) {
+      throw new Error("Invalid privacy request");
+    }
+    return sendPrivacyRequest(
+      { ...request, recordOnly: !!recovery, sentMessageId: recovery?.messageId },
+      mailbox, recovery ? undefined : async () => "confirmed",
+    );
+  });
 
   handle(
     IPC.sendCaseMessage,

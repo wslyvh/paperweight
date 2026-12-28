@@ -3,7 +3,7 @@ import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import type { EmailProvider, EmailMessage, EmailConnection } from "./types";
 import { loadCredentials } from "../credentials";
-import { analyzeMessage } from "@paperweight/analysis";
+import { analyzeMessage, parseDeliveryReport } from "@paperweight/analysis";
 import type { AnalyzeOptions, RawMessage } from "@paperweight/analysis";
 import { BODY_TEXT_MAX_LENGTH } from "@shared/config";
 import { headerRecord } from "@shared/utils";
@@ -159,6 +159,8 @@ export async function parseImapMessage(
     senderEmail: (from?.address || "").toLowerCase(),
     senderName: from?.name || "",
     headersJson: JSON.stringify(pairs),
+    deliveryFailure: pairs.some(([name, value]) => name.toLowerCase() === "content-type" && /multipart\/report/i.test(value))
+      ? parseDeliveryReport(msg.source.toString(), parsed.inReplyTo) : undefined,
     // Prefer RFC822.SIZE (real full size) over source buffer length (may be capped at 100KB)
     sizeBytes: msg.size ?? msg.source.length,
     analysis,
@@ -264,8 +266,8 @@ export function createImapProvider(
             );
             if (parsed) messages.push(parsed);
             onProgress?.(messages.length, estimate);
-          } catch (err) {
-            syncLog.error(`Failed to parse IMAP message ${msg.uid}:`, err instanceof Error ? err.message : String(err));
+          } catch {
+            syncLog.error("Failed to parse IMAP message");
           }
         }
       } finally {

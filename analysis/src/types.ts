@@ -116,6 +116,8 @@ export interface Analysis extends TextAnalysis {
   type: MessageType;
   typeConfidence: number;
   typeSignals: Signal[];
+  /** Identifiers scoped to the relationship with this sender. */
+  references?: { account?: string; transaction?: string };
   unsubscribe?: { method: UnsubscribeMethod; target: string };
   /**
    * Which of the reader's own addresses this copy was delivered to. Read from

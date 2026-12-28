@@ -484,15 +484,15 @@ export default function CaseDetail() {
     }
   };
 
-  const handleClose = async (): Promise<void> => {
+  const handleClose = async (retry = false): Promise<void> => {
     if (!allowAction("curate")) return;
     setActionLoading(true);
     setModalError(undefined);
     try {
       await window.api.closeGdprCase(id);
       setCloseOpen(false);
-      if (alsoRequestDeletion && vendorDomain) {
-        navigate(`/accounts/${encodeURIComponent(vendorDomain)}`, { state: { openDataTab: true } });
+      if ((retry || alsoRequestDeletion) && vendorDomain) {
+        navigate(`/accounts/${encodeURIComponent(vendorDomain)}`, { state: { openDataTab: true, retryType: retry ? requestType : undefined } });
         return;
       }
       await refresh();
@@ -594,9 +594,20 @@ export default function CaseDetail() {
         </p>
       </div>
 
-      {isActive && <Timeline openedAt={openedAt} nextAction={nextAction} />}
+      {isActive && caseDetail.deliveryFailed && (
+        <div className="alert alert-warning">
+          <div>
+            <strong>Delivery failed</strong>
+            <p>Your request could not be delivered. Check the recipient address and try again.</p>
+            {modalError && !closeOpen && <p>{modalError}</p>}
+          </div>
+          {vendorDomain && <button className="btn btn-sm" disabled={actionLoading}
+            onClick={() => handleClose(true)}>Close and retry</button>}
+        </div>
+      )}
+      {isActive && !caseDetail.deliveryFailed && <Timeline openedAt={openedAt} nextAction={nextAction} />}
 
-      {isActive && caseDetail.hasUnseenReply && (
+      {isActive && !caseDetail.deliveryFailed && caseDetail.hasUnseenReply && (
         <div className="card bg-base-200">
           <div className="card-body p-4 flex-row items-center justify-between gap-4">
             <p className="text-sm">
@@ -775,7 +786,7 @@ export default function CaseDetail() {
           error={modalError}
         >
           <p>Close this case? You can reopen it later if you need to.</p>
-          {requestType === "access" && (
+          {!caseDetail.deliveryFailed && requestType === "access" && (
             <label className="flex items-center gap-2 cursor-pointer mt-4">
               <input
                 type="checkbox"

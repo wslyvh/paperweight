@@ -1,3 +1,4 @@
+import { detectReferences } from "./detect/references";
 import { textTypeSignals } from "./classify/text-signals";
 import { classifyType } from "./classify/type";
 import {
@@ -55,7 +56,7 @@ export { PERSONAL_DOMAINS } from "./contracts";
 // classification is deliberately outside the contract: type is not versioned
 // per row, so a classifier change reaches stored rows through a release
 // migration instead of through this constant. (See README → Contract.)
-export const ENGINE_VERSION = "0.1.2";
+export const ENGINE_VERSION = "0.1.3";
 
 // AnalyzeOptions.locale ("NL", "nl", "nl-NL") -> ISO 3166-1 alpha-2 region
 function regionFromLocale(locale?: string): string | undefined {
@@ -139,6 +140,7 @@ export async function analyzeMessage(
     type: type.type,
     typeConfidence: type.confidence,
     typeSignals: type.signals,
+    references: detectReferences(typeText),
   };
   if (textTruncated) analysis.textTruncated = true;
   if (extracted.header.receivedAddress !== undefined) {
@@ -152,3 +154,5 @@ export async function analyzeMessage(
   }
   return analysis;
 }
+export { detectReferences };
+export { deliveryFailure, parseDeliveryReport, type DeliveryFailure } from "./delivery-status";

@@ -51,11 +51,11 @@ export function insertMessageVendor(
     `INSERT INTO messages (
        id, vendor_id, sender_email, sender_name, subject, date, body_preview,
        raw_headers, type, unsubscribe_url, unsubscribe_method, status, size_bytes,
-       body_text, body_state, analysis_version, received_address
+       body_text, body_state, analysis_version, received_address, account_reference, transaction_reference
      ) VALUES (
        @id, @vendor_id, @sender_email, @sender_name, @subject, @date, @body_preview,
        @raw_headers, @type, @unsubscribe_url, @unsubscribe_method, @status, @size_bytes,
-       @body_text, @body_state, NULL, @received_address
+       @body_text, @body_state, NULL, @received_address, @account_reference, @transaction_reference
      )
      ON CONFLICT(id) DO UPDATE SET
        -- One rule for everything the fetch captured: a body-bearing fetch is
@@ -70,6 +70,10 @@ export function insertMessageVendor(
          WHEN excluded.body_state IN ('available', 'truncated') THEN excluded.raw_headers
          WHEN messages.raw_headers IS NULL THEN excluded.raw_headers
          ELSE messages.raw_headers END,
+       account_reference = CASE WHEN excluded.body_state != 'missing'
+         THEN excluded.account_reference ELSE messages.account_reference END,
+       transaction_reference = CASE WHEN excluded.body_state != 'missing'
+         THEN excluded.transaction_reference ELSE messages.transaction_reference END,
        -- Derived from raw_headers, so it moves with them or not at all.
        received_address = CASE
          WHEN excluded.body_state IN ('available', 'truncated') THEN excluded.received_address
@@ -126,6 +130,8 @@ export function insertMessageVendor(
     body_text: bodyText,
     body_state: bodyState,
     received_address: msg.analysis.receivedAddress ?? null,
+    account_reference: msg.analysis.references?.account ?? null,
+    transaction_reference: msg.analysis.references?.transaction ?? null,
   });
   return result.changes > 0;
 }

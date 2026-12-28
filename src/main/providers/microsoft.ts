@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { EmailProvider, EmailMessage, EmailConnection } from "./types";
 import { loadCredentials, saveCredentials } from "../credentials";
 import { runLoopbackAuth } from "./utils";
-import { analyzeMessage } from "@paperweight/analysis";
+import { analyzeMessage, parseDeliveryReport } from "@paperweight/analysis";
 import type { AnalyzeOptions, RawMessage } from "@paperweight/analysis";
 import { BODY_TEXT_MAX_LENGTH } from "@shared/config";
 import { headerRecord } from "@shared/utils";
@@ -333,6 +333,18 @@ async function parseGraphMessage(
   const pairs = (msg.internetMessageHeaders || []).map(
     (h): [string, string] => [h.name, h.value],
   );
+  const header = (name: string) => pairs.find(([key]) => key.toLowerCase() === name)?.[1];
+  let deliveryFailure;
+  // Graph's text preview omits the machine-readable delivery-status part.
+  if (/multipart\/report[^]*delivery-status/i.test(header("content-type") ?? "")) {
+    try {
+      const token = await getValidAccessToken();
+      const response = await fetch(`${GRAPH_ME_BASE}/messages/${encodeURIComponent(msg.id)}/$value`, {
+        headers: { Authorization: `Bearer ${token}`, ...IMMUTABLE_ID_HEADER },
+      });
+      if (response.ok) deliveryFailure = parseDeliveryReport(await response.text(), header("in-reply-to"));
+    } catch { /* Still ingest the ordinary message when MIME is unavailable. */ }
+  }
   const raw: RawMessage = { headers: headerRecord(pairs) };
   if (bodyText) raw.text = bodyText;
   if (bodyHtml) raw.html = bodyHtml;
@@ -349,6 +361,7 @@ async function parseGraphMessage(
     senderEmail: msg.from?.emailAddress?.address?.toLowerCase() || "",
     senderName: msg.from?.emailAddress?.name || "",
     headersJson: JSON.stringify(pairs),
+    deliveryFailure,
     sizeBytes: msg.body?.content?.length ?? 0,
     analysis,
     bodyTruncated: analysis.textTruncated || undefined,
@@ -362,8 +375,7 @@ export async function fetchMicrosoftProfileEmail(accessToken: string): Promise<s
       { headers: { Authorization: `Bearer ${accessToken}` } },
     );
     if (!resp.ok) {
-      const body = await resp.text().catch(() => "");
-      authLog.error(`Microsoft profile fetch failed (${resp.status}): ${body}`);
+      authLog.error("Microsoft profile fetch failed");
       return undefined;
     }
     const profile = await resp.json() as { mail?: string; userPrincipalName?: string };
@@ -372,8 +384,8 @@ export async function fetchMicrosoftProfileEmail(accessToken: string): Promise<s
       authLog.error("Microsoft profile response missing mail and userPrincipalName");
     }
     return email;
-  } catch (err) {
-    authLog.error("Microsoft profile fetch threw:", err instanceof Error ? err.message : String(err));
+  } catch {
+    authLog.error("Microsoft profile fetch failed");
     return undefined;
   }
 }
@@ -488,8 +500,8 @@ export function createMicrosoftProvider(
             emailMessages.push(await parseGraphMessage(msg, analysisOptions));
             onProgress?.(emailMessages.length);
           }
-        } catch (err) {
-          syncLog.error("Failed to fetch Microsoft message batch:", err instanceof Error ? err.message : String(err));
+        } catch {
+          syncLog.error("Failed to fetch Microsoft message batch");
         }
       }
 

@@ -448,3 +448,16 @@ describe("unsubscribe targets", () => {
     expect(getMessageById("replay-all-b")?.status).toBe("unsubscribed");
   });
 });
+
+it("persists relationship references and preserves them on a bodyless overlap", () => {
+  const vendor = insertVendor("references.test");
+  insertMessageVendor(fullMessage("ref", {
+    analysis: analysis({ text: "Customer ID: C123", references: { account: "C123" } }),
+  }), vendor);
+  insertMessageVendor(bodylessMessage("ref"), vendor);
+  expect(wholeRow("ref").account_reference).toBe("C123");
+  insertMessageVendor(fullMessage("ref", {
+    analysis: analysis({ text: "Order number: 12345", references: { transaction: "12345" } }),
+  }), vendor);
+  expect(wholeRow("ref")).toMatchObject({ account_reference: null, transaction_reference: "12345" });
+});

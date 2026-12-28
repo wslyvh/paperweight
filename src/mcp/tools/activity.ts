@@ -35,7 +35,7 @@ export function registerActivityTools(server: McpServer): void {
           actionedAt: z.number().nonnegative(),
           caseId: z.string().optional(),
           caseRequestType: z.enum(["access", "deletion"]).optional(),
-          caseOutcome: z.enum(["resolved", "escalated"]).optional(),
+          caseOutcome: z.enum(["resolved", "escalated", "delivery_failed"]).optional(),
         })),
       }),
     },

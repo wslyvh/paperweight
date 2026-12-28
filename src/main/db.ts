@@ -184,6 +184,8 @@ export function initSchema(d: Database.Database) {
       body_state TEXT NOT NULL DEFAULT 'missing',
       analysis_version TEXT,
       received_address TEXT,
+      account_reference TEXT,
+      transaction_reference TEXT,
       FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE
     );
 
@@ -199,6 +201,7 @@ export function initSchema(d: Database.Database) {
       request_type TEXT NOT NULL,
       outcome TEXT,
       recipient_email TEXT,
+      requester_email TEXT,
       sent_message_id TEXT,
       opened_at INTEGER NOT NULL,
       closed_at INTEGER,

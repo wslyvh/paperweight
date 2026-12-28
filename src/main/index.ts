@@ -5,7 +5,7 @@ import { join } from "path";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import { autoUpdater } from "electron-updater";
 import { registerIpcHandlers } from "./ipc";
-import { startAllSyncs } from "./sync-manager";
+import { startAllSyncs, startPendingAnalysis } from "./sync-manager";
 import { APP_CONFIG } from "@shared/config";
 import { wasLaunchedAsHidden } from "./services/autoLaunch";
 import { hasValidLicense } from "./services/settings";
@@ -146,6 +146,7 @@ async function initializeAppData(): Promise<StorageState> {
       }
 
       storageState = "ready";
+      startPendingAnalysis();
     } catch (error) {
       storageState = storageFailureState(error);
     }

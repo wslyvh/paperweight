@@ -17,6 +17,8 @@ import type {
   ImapConfig,
   ImpactStats,
   LicenseStatus,
+  PrivacyRequest,
+  RequestDefaults,
   PrivacyRequestResult,
   CaseMessageResult,
   Message,
@@ -96,6 +98,7 @@ export const IPC = {
   updateDownloaded: "update-downloaded",
   installUpdate: "install-update",
   sendEmail: "send-email",
+  requestDefaults: "request-defaults",
   sendPrivacyRequest: "send-privacy-request",
   sendCaseMessage: "send-case-message",
   createGdprCase: "create-gdpr-case",
@@ -198,16 +201,8 @@ export interface ElectronAPI {
     body: string,
     inReplyTo?: string,
   ) => Promise<{ success: boolean; error?: string; messageId?: string }>;
-  sendPrivacyRequest: (
-    vendorId: number,
-    companyKey: string,
-    requestType: GdprRequestType,
-    recipientOverride?: string,
-    accountIdentifier?: string,
-    languageOverride?: string,
-    sentMessageId?: string,
-    recordOnly?: boolean,
-  ) => Promise<PrivacyRequestResult>;
+  requestDefaults: (vendorId: number, companyKey: string, type: GdprRequestType) => Promise<RequestDefaults>;
+  sendPrivacyRequest: (request: PrivacyRequest, recovery?: { messageId?: string }) => Promise<PrivacyRequestResult>;
   sendCaseMessage: (
     caseId: number,
     action: "reminder" | "followup",

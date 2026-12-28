@@ -1,4 +1,4 @@
-import type { Analysis } from "@paperweight/analysis";
+import type { Analysis, DeliveryFailure } from "@paperweight/analysis";
 
 export interface EmailMessage {
   id: string;
@@ -10,6 +10,7 @@ export interface EmailMessage {
   senderEmail: string;
   senderName: string;
   headersJson: string;
+  deliveryFailure?: DeliveryFailure;
   sizeBytes?: number;
   /**
    * The engine's verdict for this message: type, unsubscribe target/method,

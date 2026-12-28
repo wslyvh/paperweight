@@ -17,7 +17,7 @@ vi.mock("../utils/log", () => {
   return { dbLog: logger, licenseLog: logger };
 });
 vi.mock("./vendors", () => ({
-  getVendorDetail: () => ({
+  getRequestContact: () => ({
     vendor: { id: 1, root_domain: "example.test", account_email: "person@example.test" },
     company: { email: "privacy@example.test" },
     senders: [], receivedAddresses: [],
@@ -50,8 +50,8 @@ it("records the sent request even when the license disappears during sending", a
     return { success: true, messageId: "sent-before-downgrade" };
   });
   const result = await sendPrivacyRequest(
-    1, "example.test", "access", "person@example.test",
-    undefined, undefined, undefined, async () => "confirmed",
+    { vendorId: 1, companyKey: "example.test", requestType: "access" },
+    "person@example.test", async () => "confirmed",
   );
   expect((await getLicenseStatus()).active).toBe(false);
   expect(result.status).toBe("sent");

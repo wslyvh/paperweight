@@ -4,6 +4,7 @@ import type { ActionType } from "./types";
 export const CASE_ACTIVITY_LOG_TYPES: ActionType[] = [
   "gdpr_request_sent",
   "case_closed",
+  "delivery_failed",
 ];
 
 export const CASE_OUTBOUND_EVENT_TYPES: ActionType[] = [
@@ -14,6 +15,7 @@ export const CASE_OUTBOUND_EVENT_TYPES: ActionType[] = [
 
 export const CASE_STATUS_EVENT_TYPES: ActionType[] = [
   "case_closed",
+  "delivery_failed",
   "escalated",
 ];
 

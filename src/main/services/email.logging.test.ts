@@ -6,7 +6,7 @@ vi.mock("../providers/ProviderFactory", () => ({ getProvider: async () => ({ typ
 vi.mock("../utils/log", () => ({ actionLog: { info: vi.fn(), error: mocks.error } }));
 import { sendEmail } from "./email";
 
-it("redacts the recipient echoed in an SMTP rejection while preserving diagnostics", async () => {
+it("keeps SMTP replies, recipients and domains out of logs", async () => {
   const recipient = "unsubscribe+personal-token@example.test";
   const message = `Can't send mail - all recipients were rejected: 550 5.1.1 <${recipient}>: Recipient address rejected`;
   const error = new Error(message);
@@ -14,9 +14,7 @@ it("redacts the recipient echoed in an SMTP rejection while preserving diagnosti
   const originalStack = error.stack;
   mocks.send.mockRejectedValueOnce(error);
 
-  await expect(sendEmail(recipient, "Subject", "Body")).resolves.toMatchObject({ success: false, error: message });
-  expect(mocks.error).toHaveBeenCalledWith(
-    "Send email via <example.test> failed: Error: Can't send mail - all recipients were rejected: 550 5.1.1 <[recipient]>: Recipient address rejected\n    at SMTPConnection.send (/home/dev/paperweight/smtp.js:12:3)",
-  );
+  await expect(sendEmail(recipient, "Subject", "Body")).resolves.toMatchObject({ success: false });
+  expect(mocks.error).toHaveBeenCalledExactlyOnceWith("Email sending failed");
   expect(error.stack).toBe(originalStack);
 });
