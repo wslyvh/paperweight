@@ -12,6 +12,7 @@ import {
   getAccountInfo,
   getConnectionStatus,
   getEmailConnection,
+  getEmailFolders,
   saveImapConfigAndRecordAccount,
   startGmailAuthAndRecordAccount,
   startMicrosoftAuthAndRecordAccount,
@@ -133,6 +134,8 @@ export function registerAccountHandlers(): void {
   handle(IPC.getAccountInfo, () => getAccountInfo());
 
   handle(IPC.getEmailConnection, () => getEmailConnection());
+
+  handle(IPC.getEmailFolders, () => getEmailFolders());
 
   // --- Multi-account management ---
 

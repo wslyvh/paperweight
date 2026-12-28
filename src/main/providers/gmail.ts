@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { EmailProvider, EmailMessage, EmailConnection } from "./types";
+import type { EmailFolder } from "@shared/types";
 import { loadCredentials, saveCredentials } from "../credentials";
 import { buildRfc822Message, runLoopbackAuth } from "./utils";
 import { analyzeMessage, deliveryFailure } from "@paperweight/analysis";
@@ -21,6 +22,21 @@ const GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 const SCOPES_MODIFY =
   "https://www.googleapis.com/auth/gmail.modify";
+const SYSTEM_LABEL_NAMES: Record<string, string> = {
+  INBOX: "Inbox",
+  SENT: "Sent",
+  DRAFT: "Drafts",
+  SPAM: "Spam",
+  TRASH: "Trash",
+  STARRED: "Starred",
+  IMPORTANT: "Important",
+  UNREAD: "Unread",
+  CATEGORY_PERSONAL: "Primary",
+  CATEGORY_SOCIAL: "Social",
+  CATEGORY_PROMOTIONS: "Promotions",
+  CATEGORY_UPDATES: "Updates",
+  CATEGORY_FORUMS: "Forums",
+};
 
 // --- OAuth ---
 
@@ -363,6 +379,7 @@ async function parseGmailMessage(
 
 export function createGmailProvider(
   analysisOptions?: AnalyzeOptions,
+  selectedFolderIds?: string[],
 ): EmailProvider {
   return {
     type: "gmail",
@@ -382,6 +399,20 @@ export function createGmailProvider(
       return !!creds?.gmail?.accessToken;
     },
 
+    async listFolders(): Promise<EmailFolder[]> {
+      const result = await gmailApiFetch("/labels") as {
+        labels?: Array<{ id: string; name: string; type: "system" | "user" }>;
+      };
+      return (result.labels ?? [])
+        .filter((label) => label.type === "user" || label.type === "system")
+        .map((label) => ({
+          id: label.id,
+          name: SYSTEM_LABEL_NAMES[label.id] ?? label.name,
+          defaultSelected: label.id !== "SPAM" && label.id !== "TRASH",
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+
     async listMessages(
       since: Date,
       until?: Date,
@@ -390,26 +421,68 @@ export function createGmailProvider(
     ): Promise<{ messages: EmailMessage[]; nextPageToken?: string }> {
       const afterEpoch = Math.floor(since.getTime() / 1000);
 
-      const params: Record<string, string> = {
-        maxResults: "50",
-      };
-      // Build date-range query. after:0 is unreliable so only add when non-zero.
-      const qParts: string[] = [];
-      if (afterEpoch > 0) qParts.push(`after:${afterEpoch}`);
-      if (until) qParts.push(`before:${Math.floor(until.getTime() / 1000)}`);
-      if (qParts.length > 0) params.q = qParts.join(" ");
-      if (pageToken) {
-        params.pageToken = pageToken;
+      const folders = selectedFolderIds;
+      let folderIndex = 0;
+      let providerPageToken: string | undefined;
+      if (folders && pageToken) {
+        try {
+          const cursor = JSON.parse(pageToken) as {
+            folderIndex?: number;
+            pageToken?: string;
+          };
+          if (
+            Number.isInteger(cursor.folderIndex) &&
+            (cursor.folderIndex ?? -1) >= 0 &&
+            (cursor.folderIndex ?? Number.MAX_SAFE_INTEGER) < folders.length
+          ) {
+            folderIndex = cursor.folderIndex!;
+            providerPageToken = cursor.pageToken;
+          }
+        } catch {
+          // A legacy Gmail page token is not valid for a configured folder scan.
+        }
+      } else if (!folders) {
+        providerPageToken = pageToken;
       }
 
-      const listResult = await gmailApiFetch("/messages", params) as {
+      let listResult: {
         messages?: Array<{ id: string }>;
         nextPageToken?: string;
         resultSizeEstimate?: number;
-      };
+      } | undefined;
+      let activeFolder: string | undefined;
+      while (true) {
+        const params: Record<string, string | string[]> = { maxResults: "50" };
+        const qParts: string[] = [];
+        if (afterEpoch > 0) qParts.push(`after:${afterEpoch}`);
+        if (until) qParts.push(`before:${Math.floor(until.getTime() / 1000)}`);
+        if (qParts.length > 0) params.q = qParts.join(" ");
+        if (providerPageToken) params.pageToken = providerPageToken;
+        if (folders) {
+          activeFolder = folders[folderIndex];
+          params.labelIds = [activeFolder];
+          if (activeFolder === "SPAM" || activeFolder === "TRASH") {
+            params.includeSpamTrash = "true";
+          }
+        }
 
-      if (!listResult.messages || listResult.messages.length === 0) {
-        return { messages: [] };
+        listResult = await gmailApiFetch("/messages", params) as typeof listResult;
+        if (!folders || listResult?.nextPageToken || folderIndex >= folders.length - 1) {
+          break;
+        }
+        folderIndex++;
+        providerPageToken = undefined;
+      }
+
+      if (!listResult?.messages || listResult.messages.length === 0) {
+        const nextPageToken = folders
+          ? listResult?.nextPageToken
+            ? JSON.stringify({ folderIndex, pageToken: listResult.nextPageToken })
+            : folderIndex < folders.length - 1
+              ? JSON.stringify({ folderIndex: folderIndex + 1 })
+              : undefined
+          : listResult?.nextPageToken;
+        return { messages: [], nextPageToken };
       }
 
       const estimatedTotal = listResult.resultSizeEstimate;
@@ -428,9 +501,16 @@ export function createGmailProvider(
         }
       }
 
+      const nextPageToken = folders
+        ? listResult.nextPageToken
+          ? JSON.stringify({ folderIndex, pageToken: listResult.nextPageToken })
+          : folderIndex < folders.length - 1
+            ? JSON.stringify({ folderIndex: folderIndex + 1 })
+            : undefined
+        : listResult.nextPageToken;
       return {
         messages: emailMessages,
-        nextPageToken: listResult.nextPageToken,
+        nextPageToken,
       };
     },
 

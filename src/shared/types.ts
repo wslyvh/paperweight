@@ -603,6 +603,7 @@ export interface McpSetup {
 
 export interface Settings {
   providerType: string;
+  syncFolderIds?: string[];
   autoLaunch?: boolean;
   launchMinimized?: boolean;
   userName?: string;
@@ -645,6 +646,12 @@ export interface SupportInfo {
 export interface EmailConnection {
   type: "gmail-oauth" | "imap" | "microsoft-oauth";
   email: string;
+}
+
+export interface EmailFolder {
+  id: string;
+  name: string;
+  defaultSelected: boolean;
 }
 
 export interface ImapConfig {

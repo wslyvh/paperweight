@@ -10,10 +10,15 @@ export function buildAppSettings(): Settings {
   const account = hasAccount ? listAccounts().find((entry) => entry.email === getActiveEmail()) : undefined;
   const colorTheme = getGlobalSetting("colorTheme");
   const agentAccess = getGlobalSetting("agentAccess");
+  const storedFolderIds = hasAccount ? getSetting("syncFolderIds") : undefined;
+  const syncFolderIds = storedFolderIds === undefined
+    ? undefined
+    : JSON.parse(storedFolderIds) as string[];
   return {
     providerType: account?.providerType === "gmail" || account?.providerType === "microsoft" || account?.providerType === "imap" ? account.providerType : "none",
     ...getLaunchSettings(),
     userName: hasAccount ? (getSetting("userName") ?? "") : "",
+    syncFolderIds,
     colorTheme: colorTheme === "silk" ? "silk" : "dim",
     agentAccess:
       agentAccess === "read" || agentAccess === "actions"

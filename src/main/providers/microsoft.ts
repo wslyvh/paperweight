@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { EmailProvider, EmailMessage, EmailConnection } from "./types";
+import type { EmailFolder } from "@shared/types";
 import { loadCredentials, saveCredentials } from "../credentials";
 import { runLoopbackAuth } from "./utils";
 import { analyzeMessage, parseDeliveryReport } from "@paperweight/analysis";
@@ -394,6 +395,7 @@ export async function fetchMicrosoftProfileEmail(accessToken: string): Promise<s
 
 export function createMicrosoftProvider(
   analysisOptions?: AnalyzeOptions,
+  selectedFolderIds?: string[],
 ): EmailProvider {
   // Folders excluded from the all-mail scan (Junk/Deleted/Sent/Drafts). Resolved once per
   // sync session and cached. /me/messages spans every folder, so we filter by parentFolderId.
@@ -419,6 +421,45 @@ export function createMicrosoftProvider(
     return ids;
   }
 
+  async function getMailboxFolders(): Promise<EmailFolder[]> {
+    const folders: EmailFolder[] = [];
+    const visited = new Set<string>();
+    const queue = [`${GRAPH_ME_BASE}/mailFolders?$top=100&$select=id,displayName,wellKnownName,childFolderCount`];
+    while (queue.length > 0) {
+      let nextUrl: string | undefined = queue.shift();
+      while (nextUrl) {
+        const page = await graphGet(nextUrl) as {
+          value?: Array<{
+            id: string;
+            displayName: string;
+            wellKnownName?: string;
+            childFolderCount?: number;
+          }>;
+          "@odata.nextLink"?: string;
+        };
+        for (const folder of page.value ?? []) {
+          if (visited.has(folder.id)) continue;
+          visited.add(folder.id);
+          folders.push({
+            id: folder.id,
+            name: folder.displayName,
+            defaultSelected: ![
+              "junkemail",
+              "deleteditems",
+              "sentitems",
+              "drafts",
+            ].includes(folder.wellKnownName ?? ""),
+          });
+          if ((folder.childFolderCount ?? 0) > 0) {
+            queue.push(`${GRAPH_ME_BASE}/mailFolders/${encodeURIComponent(folder.id)}/childFolders?$top=100&$select=id,displayName,wellKnownName,childFolderCount`);
+          }
+        }
+        nextUrl = page["@odata.nextLink"];
+      }
+    }
+    return folders.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   return {
     type: "microsoft",
 
@@ -435,6 +476,10 @@ export function createMicrosoftProvider(
 
     async isAuthenticated(): Promise<boolean> {
       return !!(await loadCredentials())?.microsoft?.accessToken;
+    },
+
+    async listFolders(): Promise<EmailFolder[]> {
+      return getMailboxFolders();
     },
 
     async listMessages(
@@ -471,9 +516,14 @@ export function createMicrosoftProvider(
 
       // Exclude Junk/Deleted/Sent/Drafts (Spam/Trash are never synced; Sent/Drafts are
       // self-authored and dropped downstream anyway — skip them here to save bandwidth).
-      const excluded = await getExcludedFolderIds();
+      const selected = selectedFolderIds
+        ? new Set(selectedFolderIds)
+        : undefined;
+      const excluded = selected ? new Set<string>() : await getExcludedFolderIds();
       const candidates = listResult.value.filter(
-        (m) => !m.parentFolderId || !excluded.has(m.parentFolderId)
+        (m) => selected
+          ? !!m.parentFolderId && selected.has(m.parentFolderId)
+          : !m.parentFolderId || !excluded.has(m.parentFolderId)
       );
 
       if (candidates.length === 0) {

@@ -25,10 +25,10 @@ vi.mock("electron", () => ({
 vi.mock("../services/settings", async () => ({
   activateLicense: vi.fn(),
   requirePro: (await vi.importActual<typeof import("../services/settings")>("../services/settings")).requirePro,
+  saveSetting: vi.fn(),
   deleteLicense: vi.fn(),
   getLicenseStatus: vi.fn(),
   getMcpSetup: vi.fn(),
-  saveSetting: vi.fn(),
 }));
 vi.mock("../services/appSettings", () => ({ buildAppSettings: vi.fn() }));
 vi.mock("../services/globalSettings", () => ({
@@ -40,6 +40,7 @@ vi.mock("../utils/log", () => ({
 }));
 
 import { getGlobalSetting, saveGlobalSetting } from "../services/globalSettings";
+import { saveSetting } from "../services/settings";
 import { registerSettingsHandlers } from "./settings";
 
 const getGlobal = vi.mocked(getGlobalSetting);
@@ -70,6 +71,17 @@ describe("AI Agent access settings", () => {
     getGlobal.mockReturnValue("actions");
     await saveSettingsHandler?.({}, { agentAccess: "off" });
     expect(saveGlobal).toHaveBeenCalledWith("agentAccess", "off");
+  });
+
+  it("persists unique selected folder IDs and rejects an empty selection", async () => {
+    await saveSettingsHandler?.({}, { syncFolderIds: ["INBOX", "Archive", "INBOX"] });
+    expect(saveSetting).toHaveBeenCalledWith(
+      "syncFolderIds",
+      JSON.stringify(["INBOX", "Archive"]),
+    );
+
+    await expect(saveSettingsHandler?.({}, { syncFolderIds: [] }))
+      .rejects.toThrow("Select at least one valid email folder");
   });
 
   it("requires explicit confirmation before enabling Read & write", async () => {
