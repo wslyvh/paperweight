@@ -472,6 +472,7 @@ describe("getMessageDetail", () => {
 
     expect(getMessageDetail("detail-full")).toEqual({
       id: "detail-full",
+      type: "purchase",
       sender_email: "hello@detail.example.test",
       sender_name: "Acme",
       subject: "Order confirmation",
@@ -479,6 +480,18 @@ describe("getMessageDetail", () => {
       body_text: "Thanks for your order\n\nShip to: 10 Downing Street",
       body_preview: "Thanks for your order Ship to: 10 Downing Street",
       body_state: "available",
+    });
+  });
+
+  it.each(["Preview only", ""])("returns a missing body with snippet %j", (snippet) => {
+    const vendorId = insertVendor("preview.example.test");
+    const id = snippet ? "preview" : "empty";
+    insertMessageVendor(bodylessMessage(id, { snippet }), vendorId);
+
+    expect(getMessageDetail(id)).toMatchObject({
+      body_state: "missing",
+      body_text: undefined,
+      body_preview: snippet,
     });
   });
 

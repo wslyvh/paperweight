@@ -147,14 +147,10 @@ export interface Message {
   status?: MessageStatus;
 }
 
-export interface MessageDetail {
-  id: string;
-  sender_email: string;
-  sender_name?: string;
-  subject?: string;
-  date: number;
+export interface MessageDetail extends Pick<Message,
+  "id" | "sender_email" | "sender_name" | "subject" | "date" | "type" | "body_preview"
+> {
   body_text?: string;
-  body_preview?: string;
   body_state: "missing" | "available" | "truncated";
 }
 

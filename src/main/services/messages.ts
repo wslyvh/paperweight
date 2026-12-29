@@ -29,7 +29,7 @@ export function insertActionLog(
 
 // Renderer-facing columns. `raw_headers` is deliberately absent: no renderer
 // consumer, and lossless header capture made it the biggest field on the row.
-// body_text, body_state and analysis_version also stay in the main process.
+// Only getMessageDetail sends stored body text and its state to the viewer.
 // Main-side readers that need hidden columns select them themselves.
 export const MESSAGE_COLUMNS =
   "id, vendor_id, sender_email, sender_name, subject, date, body_preview, " +
@@ -146,7 +146,7 @@ export function getMessagesByVendor(vendorId: number, limit: number): Message[] 
 export function getMessageDetail(messageId: string): MessageDetail | undefined {
   const d = getDb();
   const row = d.prepare(`
-    SELECT id, sender_email, sender_name, subject, date, body_text, body_preview, body_state
+    SELECT id, sender_email, sender_name, subject, date, type, body_text, body_preview, body_state
     FROM messages
     WHERE id = ?
   `).get(messageId) as {
@@ -155,9 +155,10 @@ export function getMessageDetail(messageId: string): MessageDetail | undefined {
     sender_name: string | null;
     subject: string | null;
     date: number;
+    type: MessageType | null;
     body_text: string | null;
     body_preview: string | null;
-    body_state: "missing" | "available" | "truncated";
+    body_state: MessageDetail["body_state"];
   } | undefined;
 
   if (!row) return undefined;
@@ -167,6 +168,7 @@ export function getMessageDetail(messageId: string): MessageDetail | undefined {
     sender_name: row.sender_name ?? undefined,
     subject: row.subject ?? undefined,
     date: row.date,
+    type: row.type ?? undefined,
     body_text: row.body_text ?? undefined,
     body_preview: row.body_preview ?? undefined,
     body_state: row.body_state,

@@ -2218,10 +2218,9 @@ export default function AccountDetail() {
           </label>
         </ActionModal>
       )}
-      <PlainTextMessageModal
-        messageId={openMessageId}
-        onClose={() => setOpenMessageId(null)}
-      />
+      {openMessageId && (
+        <PlainTextMessageModal messageId={openMessageId} onClose={() => setOpenMessageId(null)} />
+      )}
     </div>
   );
 }

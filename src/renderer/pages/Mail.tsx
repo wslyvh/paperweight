@@ -1517,10 +1517,9 @@ export default function Mail() {
       )}
 
       {renderModal()}
-      <PlainTextMessageModal
-        messageId={openMessageId}
-        onClose={() => setOpenMessageId(null)}
-      />
+      {openMessageId && (
+        <PlainTextMessageModal messageId={openMessageId} onClose={() => setOpenMessageId(null)} />
+      )}
     </div>
   );
 }

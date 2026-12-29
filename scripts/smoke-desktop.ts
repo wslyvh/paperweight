@@ -52,6 +52,17 @@ async function main() {
         cwd: root, env: { ...process.env, TSX_TSCONFIG_PATH: join(root, "tsconfig.node.json") }, stdio: "pipe",
       });
       const manifest = JSON.parse(readFileSync(join(profile, "manifest.json"), "utf8")) as { fileKey: string; email: string };
+      const messageText = '<img src="cid:test"> <a href="#">Example</a>';
+      if (kind === "runtime") {
+        const db = new Database(join(profile, `${manifest.fileKey}.db`));
+        db.exec(`
+          INSERT INTO settings (key, value) VALUES ('migration:all-mail-scope', '1'), ('migration:engine-switch', '1');
+          INSERT INTO vendors (id, root_domain, name, message_count) VALUES (1, 'viewer.test', 'Viewer', 1);
+        `);
+        db.prepare(`INSERT INTO messages (id, vendor_id, sender_email, subject, date, body_text, body_state)
+          VALUES ('viewer', 1, 'hello@viewer.test', 'Viewer sample', ?, ?, 'available')`).run(Date.now(), messageText);
+        db.close();
+      }
       await encryptProfile(profile, `${kind}-encrypt`, true, kind === "stored");
       const currentKey = emailToFileKey(manifest.email);
       let messageCount = 0;
@@ -83,6 +94,17 @@ async function main() {
         assert.equal(setup.available, true, "MCP launcher is missing from the app layout");
         assert.ok(setup.server && existsSync(setup.server.command));
         if (kind === "runtime") {
+          await page.evaluate(() => { window.location.hash = "#/accounts/viewer.test"; });
+          await page.getByRole("tab", { name: "Emails" }).click();
+          const row = page.getByRole("button", { name: /Viewer sample/ });
+          await row.click();
+          const dialog = page.getByRole("dialog", { name: "Message", exact: true });
+          await dialog.getByText(messageText, { exact: true }).waitFor();
+          assert.equal(await dialog.locator("img, a").count(), 0);
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+          assert.ok(await row.evaluate((el) => document.activeElement === el));
+
           // Availability can change after startup. Retry the failed credential
           // read itself, without adding a second page-level storage preflight.
           await app.evaluate(({ safeStorage }) => { safeStorage.isAsyncEncryptionAvailable = async () => false; });

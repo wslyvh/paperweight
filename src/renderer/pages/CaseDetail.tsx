@@ -20,6 +20,7 @@ import { detectLanguageFromDomain } from "@shared/gdpr/resolution";
 import { buildReminderEmail, buildFollowupEmail } from "@shared/gdpr/templates";
 import { APP_CONFIG } from "@shared/config";
 import { ArrowLeft, ChevronDown, ExternalLink } from "lucide-react";
+import PlainTextMessageModal from "../components/PlainTextMessageModal";
 import ActionModal from "../components/ActionModal";
 import { canAccountSend } from "../utils/account";
 import { errText } from "../utils/errText";
@@ -50,17 +51,9 @@ interface CommunicationItem {
   muted?: boolean;
   messageId?: string;
   manuallyLinked?: boolean;
-  /** Expandable body text — the sent email (outbound) or the message preview (inbound). */
-  content?: string;
+  sentBody?: string;
   /** Inbound case message that arrived after the case was last viewed. */
   isNew?: boolean;
-}
-
-function messagePreview(preview?: string): string | undefined {
-  if (!preview) return undefined;
-  const trimmed = preview.trim();
-  if (!trimmed || trimmed === "…" || trimmed === "...") return undefined;
-  return trimmed;
 }
 
 function outboundLabel(actionType: ActionType, requestType: GdprRequestType): string {
@@ -86,7 +79,7 @@ function buildCommunicationTimeline(
         label: outboundLabel(event.actionType, requestType),
         colorClass: ACTION_COLORS[event.actionType],
         badge: "sent",
-        content: event.body,
+        sentBody: event.body,
       });
       continue;
     }
@@ -115,7 +108,6 @@ function buildCommunicationTimeline(
       badge: inCase ? "case" : undefined,
       muted: !inCase,
       manuallyLinked,
-      content: messagePreview(message.body_preview),
       isNew: inCase && message.date > (lastViewedAt ?? 0),
     });
   }
@@ -133,27 +125,29 @@ interface CommunicationRowProps {
   item: CommunicationItem;
   caseActive?: boolean;
   linkLoading?: boolean;
-  onToggleLink?: (messageId: string, linked: boolean) => void;
+  onOpenMessage: (id: string) => void;
+  onToggleLink: (messageId: string, linked: boolean) => void;
 }
 
-function CommunicationRow({ item, caseActive, linkLoading, onToggleLink }: CommunicationRowProps) {
+function CommunicationRow({ item, caseActive, linkLoading, onOpenMessage, onToggleLink }: CommunicationRowProps) {
   const [open, setOpen] = useState(false);
-  const expandable = !!item.content;
-  const canLink = !!(caseActive && item.messageId && onToggleLink);
+  const { messageId, sentBody } = item;
+  const clickable = !!(messageId || sentBody);
 
   return (
     <div
-      className={`rounded-lg transition-colors ${item.muted ? "opacity-70" : ""} ${
+      className={`flex flex-wrap items-center rounded-lg transition-colors ${item.muted ? "opacity-70" : ""} ${
         item.isNew ? "bg-base-300/60" : ""
-      } ${expandable ? "hover:bg-base-300" : ""}`}
+      } ${clickable ? "hover:bg-base-300" : ""}`}
     >
       <button
         type="button"
-        className={`w-full grid grid-cols-[7rem_1fr_auto] gap-3 px-3 py-3 text-sm text-left items-start rounded-lg ${
-          expandable ? "cursor-pointer" : "cursor-default"
+        className={`flex-1 min-w-0 grid grid-cols-[7rem_1fr_auto] gap-3 px-3 py-3 text-sm text-left items-start rounded-lg ${
+          clickable ? "cursor-pointer" : "cursor-default"
         }`}
-        onClick={() => expandable && setOpen((v) => !v)}
-        disabled={!expandable}
+        onClick={() => messageId ? onOpenMessage(messageId) : setOpen((v) => !v)}
+        disabled={!clickable}
+        aria-expanded={sentBody ? open : undefined}
       >
         <span className="text-base-content/40 font-mono text-xs pt-0.5 tabular-nums">
           {formatAbsoluteDate(item.date)}
@@ -172,47 +166,30 @@ function CommunicationRow({ item, caseActive, linkLoading, onToggleLink }: Commu
                 {BADGE_LABELS[item.badge]}
               </span>
             )}
-            <span className={item.colorClass}>{item.label}</span>
+            <span className={`min-w-0 break-words ${item.colorClass}`}>{item.label}</span>
           </span>
         </span>
-        {expandable ? (
+        {sentBody && (
           <ChevronDown
             className={`w-4 h-4 shrink-0 text-base-content/40 mt-0.5 transition-transform ${open ? "rotate-180" : ""}`}
             aria-hidden="true"
           />
-        ) : (
-          <span className="w-4" />
         )}
       </button>
-      {open && item.content && (
-        <div className="grid grid-cols-[7rem_1fr_auto] gap-3 px-3 pb-3">
-          <div />
-          <div className="col-span-2 space-y-2 mr-0">
-            <pre className="whitespace-pre-wrap text-sm text-base-content/70 bg-base-100 rounded-lg p-3">
-              {item.content}
-            </pre>
-            {canLink && !item.badge && (
-              <button
-                type="button"
-                className="btn btn-xs btn-ghost"
-                disabled={linkLoading}
-                onClick={() => onToggleLink(item.messageId!, true)}
-              >
-                Add to case
-              </button>
-            )}
-            {canLink && item.manuallyLinked && (
-              <button
-                type="button"
-                className="btn btn-xs btn-ghost"
-                disabled={linkLoading}
-                onClick={() => onToggleLink(item.messageId!, false)}
-              >
-                Remove from case
-              </button>
-            )}
-          </div>
-        </div>
+      {caseActive && messageId && (!item.badge || item.manuallyLinked) && (
+        <button
+          type="button"
+          className="btn btn-xs btn-ghost mr-2"
+          disabled={linkLoading}
+          onClick={() => onToggleLink(messageId, !item.manuallyLinked)}
+        >
+          {item.manuallyLinked ? "Remove from case" : "Add to case"}
+        </button>
+      )}
+      {open && sentBody && (
+        <pre className="w-full mx-3 mb-3 whitespace-pre-wrap break-words text-sm text-base-content/70 bg-base-100 rounded-lg p-3">
+          {sentBody}
+        </pre>
       )}
     </div>
   );
@@ -318,6 +295,7 @@ export default function CaseDetail() {
   });
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   const [linkLoading, setLinkLoading] = useState(false);
   const [accountEmail, setAccountEmail] = useState("");
   const [userName, setUserName] = useState("");
@@ -724,6 +702,7 @@ export default function CaseDetail() {
                   item={item}
                   caseActive={isActive}
                   linkLoading={linkLoading}
+                  onOpenMessage={setOpenMessageId}
                   onToggleLink={handleToggleLink}
                 />
               ))}
@@ -731,6 +710,10 @@ export default function CaseDetail() {
           )}
         </div>
       </div>
+
+      {openMessageId && (
+        <PlainTextMessageModal messageId={openMessageId} onClose={() => setOpenMessageId(null)} />
+      )}
 
       {sendAction && (
         <ActionModal

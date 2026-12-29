@@ -1,89 +1,78 @@
-import { useEffect, useState } from "react";
-import type { ReactElement } from "react";
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import type { MessageDetail } from "@shared/types";
-import { formatAbsoluteDate } from "@shared/formatting";
 
 interface PlainTextMessageModalProps {
-  messageId: string | null;
+  messageId: string;
   onClose: () => void;
 }
 
-export default function PlainTextMessageModal({
-  messageId,
-  onClose,
-}: PlainTextMessageModalProps): ReactElement | null {
+export default function PlainTextMessageModal({ messageId, onClose }: PlainTextMessageModalProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [message, setMessage] = useState<MessageDetail>();
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!messageId) {
-      setMessage(undefined);
-      setError("");
-      return;
-    }
-
-    setLoading(true);
-    setMessage(undefined);
-    setError("");
-    window.api.getMessageDetail(messageId)
-      .then((detail) => {
-        if (!detail) setError("Message not found");
-        else setMessage(detail);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not open message"))
-      .finally(() => setLoading(false));
+    dialog.current?.showModal();
+    let active = true;
+    window.api.getMessageDetail(messageId).then(
+      (detail) => {
+        if (!active) return;
+        if (detail) setMessage(detail);
+        else setError("Message not found");
+      },
+      () => {
+        if (active) setError("Could not open message");
+      },
+    );
+    return () => { active = false; };
   }, [messageId]);
 
-  if (!messageId) return null;
-
   return (
-    <dialog className="modal modal-open">
-      <div className="modal-box max-w-3xl h-[min(80vh,720px)] flex flex-col">
-        {loading ? (
-          <div className="flex-1 flex items-center justify-center">
-            <span className="loading loading-spinner loading-lg"></span>
-          </div>
-        ) : error ? (
-          <div className="alert alert-error">{error}</div>
-        ) : message ? (
+    <dialog ref={dialog} className="modal" aria-label="Message" onClose={onClose}>
+      <div className="modal-box flex flex-col max-w-3xl max-h-[80vh]">
+        <form method="dialog" className="absolute right-3 top-3">
+          <button className="btn btn-sm btn-circle btn-ghost" aria-label="Close message">
+            <X className="w-4 h-4" />
+          </button>
+        </form>
+        {error ? (
+          <p className="text-error pr-8">{error}</p>
+        ) : !message ? (
+          <span className="loading loading-spinner loading-sm" />
+        ) : (
           <>
-            <div className="border-b border-base-300 pb-4 pr-10">
-              <h3 className="font-semibold text-lg break-words">
-                {message.subject ?? "(No subject)"}
-              </h3>
-              <p className="text-sm text-base-content/60 mt-1 break-words">
+            <div className="border-b border-base-300 pb-4 pr-8 space-y-1 break-words">
+              <h3 className="font-semibold text-lg">{message.subject || "(No subject)"}</h3>
+              <p className="text-sm text-base-content/70">
                 {message.sender_name ? `${message.sender_name} <${message.sender_email}>` : message.sender_email}
               </p>
-              <p className="text-xs text-base-content/40 mt-1">
-                {formatAbsoluteDate(message.date)}
-              </p>
+              <div className="flex items-center gap-2 text-xs text-base-content/60">
+                {new Date(message.date).toLocaleString(undefined, {
+                  dateStyle: "medium", timeStyle: "short",
+                })}
+                {message.type && message.type !== "unknown" && (
+                  <span className="badge badge-sm badge-soft capitalize">{message.type}</span>
+                )}
+              </div>
             </div>
-            {message.body_text ? (
-              <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words font-sans text-sm leading-relaxed py-4">
-                {message.body_text}
-              </pre>
-            ) : (
-              <p className="flex-1 text-sm text-base-content/50 py-4">
-                {message.body_preview || "No message text is stored."}
+            <div className="overflow-y-auto pt-4 text-sm">
+              {!message.body_text && message.body_preview && (
+                <p className="text-xs text-base-content/60 mb-2">Preview only</p>
+              )}
+              <p className="whitespace-pre-wrap break-words leading-relaxed">
+                {message.body_text || message.body_preview || "No message text is stored."}
               </p>
-            )}
-            {message.body_state === "truncated" && (
-              <p className="text-xs text-warning border-t border-base-300 pt-3">
-                This message text was truncated during analysis.
-              </p>
-            )}
+              {message.body_state === "truncated" && (
+                <p className="text-xs text-warning mt-3">This message was truncated during analysis.</p>
+              )}
+            </div>
           </>
-        ) : null}
-        <div className="modal-action mt-0">
-          <button className="btn btn-sm" onClick={onClose}>Close</button>
-        </div>
+        )}
       </div>
-      <button
-        className="modal-backdrop"
-        aria-label="Close message"
-        onClick={onClose}
-      />
+      <form method="dialog" className="modal-backdrop">
+        <button tabIndex={-1} aria-label="Dismiss message" />
+      </form>
     </dialog>
   );
 }
