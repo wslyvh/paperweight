@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import type { PiiCompanyOrder, PiiValue, PiiValueCompany } from "@shared/types";
 import { formatRelativeDate } from "@shared/formatting";
 import { PII_LABELS } from "@shared/pii-query";
-import { ArrowDown, ArrowUp, ChevronRight, CircleCheck, CircleX } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, CircleCheck, CircleX, Mail } from "lucide-react";
+import PlainTextMessageModal from "./PlainTextMessageModal";
 import ActionModal from "./ActionModal";
 
 // The list of found values, shared verbatim by the Personal Data page and the
@@ -60,10 +61,9 @@ export default function PiiValueList({
   onConfirm,
   onSuppress,
 }: PiiValueListProps) {
-  const navigate = useNavigate();
+  const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [companies, setCompanies] = useState<Map<string, PiiValueCompany[]>>(new Map());
   const [companyOrder, setCompanyOrder] = useState<PiiCompanyOrder>("recent");
   const [bulkAction, setBulkAction] = useState<"confirm" | "suppress">();
 
@@ -77,30 +77,11 @@ export default function PiiValueList({
   const someSelected = values.some((v) => selected.has(v.ref));
   const selectedValues = values.filter((v) => selected.has(v.ref));
 
-  const companyKey = (ref: number, order: PiiCompanyOrder): string => `${ref}|${order}`;
-
-  const loadCompanies = async (ref: number, order: PiiCompanyOrder) => {
-    if (companies.has(companyKey(ref, order))) return;
-    const rows = await window.api.getPiiValueCompanies(ref, order);
-    setCompanies((prev) => new Map(prev).set(companyKey(ref, order), rows));
-  };
-
-  const toggleExpand = async (value: PiiValue) => {
+  const toggleExpand = (ref: number) => {
     const next = new Set(expanded);
-    if (next.has(value.ref)) {
-      next.delete(value.ref);
-      setExpanded(next);
-      return;
-    }
-    next.add(value.ref);
+    if (next.has(ref)) next.delete(ref);
+    else next.add(ref);
     setExpanded(next);
-    await loadCompanies(value.ref, companyOrder);
-  };
-
-  const toggleCompanyOrder = async () => {
-    const next: PiiCompanyOrder = companyOrder === "recent" ? "oldest" : "recent";
-    setCompanyOrder(next);
-    for (const ref of expanded) await loadCompanies(ref, next);
   };
 
   const runAction = async (
@@ -116,14 +97,6 @@ export default function PiiValueList({
     setExpanded((previous) => new Set(
       [...previous].filter((ref) => !targetRefs.has(ref)),
     ));
-    setCompanies((previous) => {
-      const next = new Map(previous);
-      for (const ref of targetRefs) {
-        next.delete(companyKey(ref, "recent"));
-        next.delete(companyKey(ref, "oldest"));
-      }
-      return next;
-    });
   };
 
   return (
@@ -184,14 +157,13 @@ export default function PiiValueList({
 
       {values.map((value) => {
         const isExpanded = expanded.has(value.ref);
-        const valueCompanies = companies.get(companyKey(value.ref, companyOrder));
 
         return (
           <div key={value.ref} className="card bg-base-200 overflow-visible rounded-2xl">
             <div
               className={`group p-4 cursor-pointer hover:bg-base-300 transition-colors ${isExpanded ? "rounded-t-2xl" : "rounded-2xl"
                 }`}
-              onClick={() => toggleExpand(value)}
+              onClick={() => toggleExpand(value.ref)}
             >
               <div className={`${ROW_GRID} w-full`}>
                 <input
@@ -280,10 +252,7 @@ export default function PiiValueList({
                   </span>
                   <button
                     className="btn btn-ghost btn-xs ml-auto text-base-content/50 gap-1"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleCompanyOrder();
-                    }}
+                    onClick={() => setCompanyOrder(companyOrder === "recent" ? "oldest" : "recent")}
                   >
                     {companyOrder === "recent" ? "Most recent" : "Oldest"}
                     {companyOrder === "recent" ? (
@@ -293,43 +262,16 @@ export default function PiiValueList({
                     )}
                   </button>
                 </div>
-                {valueCompanies === undefined ? (
-                  <div className="p-4 flex justify-center">
-                    <span className="loading loading-spinner loading-sm"></span>
-                  </div>
-                ) : valueCompanies.length === 0 ? (
-                  <div className="p-4 text-center text-base-content/50">
-                    No companies found
-                  </div>
-                ) : (
-                  <div className="divide-y divide-base-300">
-                    {valueCompanies.map((company) => (
-                      <div
-                        key={company.groupKey}
-                        className="px-4 py-3 flex items-center gap-4 cursor-pointer hover:bg-base-300 transition-colors"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate(`/accounts/${encodeURIComponent(company.groupKey)}`);
-                        }}
-                      >
-                        <span className="text-sm text-base-content/50 shrink-0 w-24">
-                          {formatRelativeDate(company.lastSeen)}
-                        </span>
-                        <span className="text-sm truncate">{company.name}</span>
-                        <ChevronRight
-                          className="w-4 h-4 text-base-content/30 shrink-0 ml-auto"
-                          strokeWidth={1.5}
-                          aria-hidden="true"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <CompanyRows value={value} order={companyOrder} onOpenMessage={setOpenMessageId} />
               </div>
             )}
           </div>
         );
       })}
+
+      {openMessageId && (
+        <PlainTextMessageModal messageId={openMessageId} onClose={() => setOpenMessageId(null)} />
+      )}
 
       {bulkAction && (
         <ActionModal
@@ -364,6 +306,70 @@ export default function PiiValueList({
           </p>
         </ActionModal>
       )}
+    </div>
+  );
+}
+
+interface CompanyRowsProps {
+  value: PiiValue;
+  order: PiiCompanyOrder;
+  onOpenMessage: (id: string) => void;
+}
+
+function CompanyRows({ value, order, onOpenMessage }: CompanyRowsProps) {
+  const [companies, setCompanies] = useState<PiiValueCompany[] | null>();
+
+  // A refresh replaces the value object even when the oldest finding (ref)
+  // stays the same and only the latest source message changes.
+  useEffect(() => {
+    let active = true;
+    setCompanies(undefined);
+    window.api.getPiiValueCompanies(value.ref, order).then(
+      (rows) => { if (active) setCompanies(rows); },
+      () => { if (active) setCompanies(null); },
+    );
+    return () => { active = false; };
+  }, [value, order]);
+
+  if (companies === undefined) {
+    return (
+      <div className="p-4 flex justify-center">
+        <span className="loading loading-spinner loading-sm"></span>
+      </div>
+    );
+  }
+  if (!companies?.length) {
+    return (
+      <div className="p-4 text-center text-base-content/50">
+        {companies ? "No companies found" : "Could not load companies"}
+      </div>
+    );
+  }
+  return (
+    <div className="divide-y divide-base-300">
+      {companies.map((company) => (
+        <div key={company.groupKey} className="flex items-center pr-3 hover:bg-base-300 transition-colors">
+          <Link
+            className="flex flex-1 min-w-0 items-center gap-4 px-4 py-3"
+            to={`/accounts/${encodeURIComponent(company.groupKey)}`}
+          >
+            <span className="text-sm text-base-content/50 shrink-0 w-24">
+              {formatRelativeDate(company.lastSeen)}
+            </span>
+            <span className="text-sm truncate">{company.name}</span>
+            <ChevronRight className="w-4 h-4 text-base-content/30 shrink-0 ml-auto" strokeWidth={1.5} />
+          </Link>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm btn-square tooltip tooltip-left text-base-content/60 hover:text-base-content"
+            data-tip="View latest matching email"
+            aria-label={`View latest matching email from ${company.name}`}
+            onClick={() => onOpenMessage(company.sourceMessageId)}
+          >
+            <Mail className="w-4 h-4" strokeWidth={1.5} />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

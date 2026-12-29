@@ -889,8 +889,8 @@ describe("getPiiValueCompanies — what a Personal Data row expands to", () => {
 
     const { ref } = getPiiOverview().values[0];
     expect(getPiiValueCompanies(ref)).toEqual([
-      { groupKey: "b.com", name: "b.com", lastSeen: 900 },
-      { groupKey: "a.com", name: "a.com", lastSeen: 100 },
+      { groupKey: "b.com", name: "b.com", lastSeen: 900, sourceMessageId: "m2" },
+      { groupKey: "a.com", name: "a.com", lastSeen: 100, sourceMessageId: "m1" },
     ]);
   });
 
@@ -903,7 +903,24 @@ describe("getPiiValueCompanies — what a Personal Data row expands to", () => {
     insertFinding("old-with-value", "phone", "+31612345678");
 
     const { ref } = getPiiOverview().values[0];
-    expect(getPiiValueCompanies(ref)[0].lastSeen).toBe(5000);
+    expect(getPiiValueCompanies(ref)[0]).toMatchObject({
+      lastSeen: 5000,
+      sourceMessageId: "old-with-value",
+    });
+  });
+
+  it("opens the latest visible match even when sorting by oldest contact", () => {
+    const vid = insertVendor("shop.test");
+    insertMsg("first", vid, 100);
+    insertMsg("latest", vid, 200);
+    insertMsg("quoted", vid, 300);
+    insertMsg("different", vid, 400);
+    const ref = insertFinding("first", "phone", "+31612345678");
+    insertFinding("latest", "phone", "+31612345678");
+    insertFinding("quoted", "phone", "+31612345678", 1);
+    insertFinding("different", "phone", "+31687654321");
+
+    expect(getPiiValueCompanies(ref, "oldest")[0].sourceMessageId).toBe("latest");
   });
 
   it("flips to oldest contact first", () => {
@@ -948,7 +965,7 @@ describe("getPiiValueCompanies — what a Personal Data row expands to", () => {
     // groupKey resolves the company page, which getVendorDetail matches on
     // company_slug OR root_domain.
     expect(getPiiValueCompanies(ref)).toEqual([
-      { groupKey: "example", name: "example.com", lastSeen: 900 },
+      { groupKey: "example", name: "example.com", lastSeen: 900, sourceMessageId: "m2" },
     ]);
   });
 

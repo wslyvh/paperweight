@@ -287,6 +287,8 @@ export interface PiiOverview {
  *  `lastSeen` is the company's last contact, so the list answers "are they still
  *  active?" as well as "who has held this?". */
 export interface PiiValueCompany {
+  /** Most recent visible match for this value, independent of lastSeen. */
+  sourceMessageId: string;
   groupKey: string;
   name: string;
   lastSeen: number;

@@ -816,6 +816,13 @@ const insertFinding = d.prepare(
   `INSERT INTO pii_findings (message_id, type, value_normalized, country, in_quoted_text, in_footer, self_reference)
    VALUES (?, ?, ?, ?, 0, 0, 0)`,
 );
+// Keep the synthetic source email consistent with its findings in the viewer.
+const appendValue = d.prepare("UPDATE messages SET body_text = body_text || char(10, 10) || ? WHERE id = ?");
+function attachFinding(id: string, type: FindingType, value: string, country: string | null) {
+  insertFinding.run(id, type, value, country);
+  appendValue.run(value, id);
+}
+
 const piiCursor = new Map<number, number>();
 function pidFor(domain: string): number {
   const row = d.prepare("SELECT id FROM vendors WHERE root_domain = ?").get(domain) as { id: number } | undefined;
@@ -834,7 +841,7 @@ function addFinding(domain: string, type: FindingType, value: string, country: s
   if (ids.length === 0) return;
   const i = (piiCursor.get(vendorId) ?? 0) % ids.length;
   piiCursor.set(vendorId, i + 1);
-  insertFinding.run(ids[i], type, value, country);
+  attachFinding(ids[i], type, value, country);
 }
 // Repeat a value across enough of the vendor's mail to trip the spread rule
 // (>=20 messages, or >=5 and >=40% share) → an identifier flagged frequent-at-company.
@@ -842,7 +849,7 @@ function addFrequentFinding(domain: string, type: FindingType, value: string, co
   const vendorId = pidFor(domain);
   const ids = vendorMessageIds(vendorId);
   const n = Math.min(ids.length, Math.max(5, Math.ceil(ids.length * 0.5)));
-  for (let i = 0; i < n; i++) insertFinding.run(ids[i], type, value, country);
+  for (let i = 0; i < n; i++) attachFinding(ids[i], type, value, country);
 }
 function setAccountEmail(domain: string): void {
   d.prepare("UPDATE vendors SET account_email = ? WHERE id = ?").run(TEST_EMAIL, pidFor(domain));

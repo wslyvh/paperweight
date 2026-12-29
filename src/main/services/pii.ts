@@ -537,19 +537,25 @@ export function getPiiValueCompanies(
   const { type, value_normalized } = resolveFinding(findingId);
   return getDb()
     .prepare(
-      `SELECT COALESCE(MAX(v.company_slug), MIN(v.root_domain)) AS groupKey,
-              MIN(v.name) AS name,
-              MAX(contact.last_contact) AS lastSeen
-       FROM pii_findings f
-       JOIN messages m ON f.message_id = m.id
-       JOIN vendors v ON m.vendor_id = v.id
-       JOIN (
-         SELECT vendor_id, MAX(date) AS last_contact FROM messages GROUP BY vendor_id
-       ) contact ON contact.vendor_id = v.id
-       WHERE f.type = ?
-         AND f.value_normalized = ?
-         AND ${visibleFindingSql("f", "v", "either")}
-       GROUP BY ${companyIdSql("v")}
+      `WITH matches AS (
+         SELECT COALESCE(v.company_slug, v.root_domain) AS groupKey,
+                MIN(v.name) OVER company AS name,
+                MAX(contact.last_contact) OVER company AS lastSeen,
+                m.id AS sourceMessageId,
+                ROW_NUMBER() OVER (company ORDER BY m.date DESC, m.id DESC) AS position
+         FROM pii_findings f
+         JOIN messages m ON f.message_id = m.id
+         JOIN vendors v ON m.vendor_id = v.id
+         JOIN (
+           SELECT vendor_id, MAX(date) AS last_contact FROM messages GROUP BY vendor_id
+         ) contact ON contact.vendor_id = v.id
+         WHERE f.type = ?
+           AND f.value_normalized = ?
+           AND ${visibleFindingSql("f", "v", "either")}
+         WINDOW company AS (PARTITION BY ${companyIdSql("v")})
+       )
+       SELECT groupKey, name, lastSeen, sourceMessageId FROM matches
+       WHERE position = 1
        ORDER BY lastSeen ${order === "oldest" ? "ASC" : "DESC"}
        LIMIT ${PII_VALUE_COMPANY_LIMIT}`,
     )
