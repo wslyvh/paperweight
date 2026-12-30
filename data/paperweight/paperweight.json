@@ -1779,5 +1779,22 @@
     ],
     "suggested-transport-medium": "webform",
     "quality": "verified"
+  },
+  {
+    "slug": "vail-resorts",
+    "relevant-countries": ["all"],
+    "categories": ["travel"],
+    "name": "The Vail Corporation",
+    "runs": ["Vail Resorts", "Vail Resorts Management Company", "Epic Pass"],
+    "address": "Attn: Privacy\n390 Interlocken Crescent, Suite 1000\nBroomfield, CO 80026\nUnited States",
+    "email": "DataPrivacy@vailresorts.com",
+    "phone": "+1 866-684-5604",
+    "web": "https://www.epicpass.com/",
+    "sources": [
+      "https://www.epicpass.com/footer/privacy.aspx",
+      "https://www.epicpass.com/"
+    ],
+    "suggested-transport-medium": "email",
+    "quality": "verified"
   }
 ]
