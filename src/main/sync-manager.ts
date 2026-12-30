@@ -20,7 +20,7 @@ import {
   needsAnalysisPass,
 } from "./services/analysis";
 import log, { syncLog } from "./utils/log";
-import type { SyncStatus } from "@shared/types";
+import { ANALYZING_MESSAGE, type SyncStatus } from "@shared/types";
 import { UnreadableSecureFileError } from "./secureStorage";
 import { CREDENTIALS_UNAVAILABLE_ERROR } from "@shared/secureStorage";
 
@@ -38,6 +38,7 @@ const pendingAnalysis = new Set<string>();
 const profileBaseStatuses = new Map<string, SyncStatus>();
 let activeAnalysisAccount: string | undefined;
 let profileGeneration = 0;
+let statusListener: ((statuses: SyncStatus[]) => void) | undefined;
 
 const idleStatus = (): SyncStatus => ({
   running: false,
@@ -50,9 +51,19 @@ function accountDbPath(key: string): string {
   return join(app.getPath("userData"), `${emailToFileKey(key)}.db`);
 }
 
+/** Follow every account's status; the renderer only hears about the active one. */
+export function onSyncStatusChange(listener: (statuses: SyncStatus[]) => void): void {
+  statusListener = listener;
+  listener([...statuses.values()]);
+}
+
 function broadcastStatus(key: string, status: SyncStatus): void {
   statuses.set(key, status);
-  if (key !== getActiveEmail()) return;
+  statusListener?.([...statuses.values()]);
+  if (key === getActiveEmail()) sendToWindows(status);
+}
+
+function sendToWindows(status: SyncStatus): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send(IPC.syncProgress, status);
   }
@@ -106,6 +117,11 @@ export function getSyncStatus(email?: string): SyncStatus {
 
 export async function stopSync(email?: string): Promise<void> {
   const key = email ?? getActiveEmail() ?? "";
+  await stopWorker(key);
+  broadcastStatus(key, idleStatus());
+}
+
+async function stopWorker(key: string): Promise<void> {
   pendingStarts.delete(key);
   startsGeneration++;
   pendingAnalysis.delete(key);
@@ -119,7 +135,6 @@ export async function stopSync(email?: string): Promise<void> {
     if (workers.get(key) === worker) workers.delete(key);
     if (activeAnalysisAccount === key) activeAnalysisAccount = undefined;
   }
-  broadcastStatus(key, idleStatus());
 }
 
 export async function stopAllSyncs(): Promise<void> {
@@ -127,8 +142,12 @@ export async function stopAllSyncs(): Promise<void> {
   startsGeneration++;
   pendingAnalysis.clear();
   profileBaseStatuses.clear();
-  await Promise.all([...workers.keys()].map((email) => stopSync(email)));
+  await Promise.all([...workers.keys()].map(stopWorker));
   activeAnalysisAccount = undefined;
+  // A reset must work without the database key, so do not look up the active account.
+  statuses.clear();
+  statusListener?.([]);
+  sendToWindows(idleStatus());
 }
 
 function startNextAnalysis(): void {
@@ -193,7 +212,7 @@ function startWorker(key: string, mode: WorkerMode, credentials: StoredCredentia
       running: true,
       progress: 0,
       total: 0,
-      message: "Analyzing messages",
+      message: ANALYZING_MESSAGE,
       analysisPending: true,
     });
   }

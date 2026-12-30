@@ -62,6 +62,11 @@ export function registerSettingsHandlers(): void {
       saveLaunchSettings(s.autoLaunch, s.launchMinimized);
     }
 
+    if (s.closeToTray !== undefined) {
+      if (typeof s.closeToTray !== "boolean") throw new Error("Invalid closeToTray");
+      saveGlobalSetting("closeToTray", s.closeToTray);
+    }
+
     if (s.userName !== undefined) {
       if (typeof s.userName !== "string") throw new Error("Invalid userName");
       saveSetting("userName", s.userName);

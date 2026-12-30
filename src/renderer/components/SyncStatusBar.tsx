@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import type { SyncStatus } from "@shared/types";
+import { ANALYZING_MESSAGE, type SyncStatus } from "@shared/types";
 import { formatRunningSyncStatus, offersReconnect, reconnectNavigationState } from "./syncStatus";
 
 function formatMonthYear(ts: number): string {
@@ -46,7 +46,7 @@ export default function SyncStatusBar() {
 
   const showReconnect = offersReconnect(status.error);
   const analyzingMessages =
-    status.running && status.message === "Analyzing messages";
+    status.running && status.message === ANALYZING_MESSAGE;
 
   return (
     <div className="flex items-center justify-between px-4 py-2 bg-base-200 border-b border-base-300">
@@ -56,7 +56,7 @@ export default function SyncStatusBar() {
             <span className="loading loading-spinner loading-xs"></span>
             <span className="text-warning">
               {analyzingMessages
-                ? "Analyzing messages…"
+                ? `${ANALYZING_MESSAGE}…`
                 : formatRunningSyncStatus(status, now)}
             </span>
           </>

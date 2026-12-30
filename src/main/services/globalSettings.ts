@@ -8,6 +8,7 @@ import {
 interface GlobalSettings {
   autoLaunch?: boolean;
   launchMinimized?: boolean;
+  closeToTray?: boolean;
   activeAccount?: string;
   colorTheme?: "dim" | "silk";
   agentAccess?: AgentAccess;

@@ -23,6 +23,7 @@ const mockSaveCredentials = vi.hoisted(() => (vi.fn(async () => {})));
 let mockAccounts: MockAccount[] = vi.hoisted(() => ([
   { email: "person@example.com", providerType: "gmail" },
 ]));
+let mockKeyMissing = false;
 let mockActiveEmail = vi.hoisted(() => ("person@example.com"));
 const mockPendingPaths = vi.hoisted(() => (new Set<string>()));
 
@@ -71,7 +72,10 @@ vi.mock("@electron-toolkit/utils", () => ({
 vi.mock("./credentials", () => ({
   accountTag: () => "account",
   emailToFileKey: (email: string) => email.split("@")[0],
-  getActiveEmail: () => mockActiveEmail,
+  getActiveEmail: () => {
+    if (mockKeyMissing) throw new Error("Couldn't unlock your data");
+    return mockActiveEmail;
+  },
   listAccounts: () => mockAccounts,
   loadCredentials: mockLoadCredentials,
   saveCredentials: mockSaveCredentials,
@@ -101,6 +105,7 @@ vi.mock("./utils/log", () => {
 import {
   getSyncStatus,
   markProfileAnalysisStale,
+  onSyncStatusChange,
   startAllSyncs,
   startPendingAnalysis,
   stopAllSyncs,
@@ -207,6 +212,48 @@ describe("Refresh analysis scheduling", () => {
       dbPath("person@example.com"),
       dbPath("second@example.com"),
     ]);
+  });
+
+  it("reports status changes for every mailbox, not only the active one", async () => {
+    mockAccounts.push({ email: "second@example.com", providerType: "gmail" });
+    const listener = vi.fn();
+    onSyncStatusChange(listener);
+    await startAllSyncs();
+    mockWorkerInstances[1].emit("message", {
+      type: "progress",
+      status: { running: true, progress: 1, total: 0, message: "Fetching" },
+    });
+    expect(listener.mock.lastCall?.[0]).toContainEqual(expect.objectContaining({ running: true, message: "Fetching" }));
+  });
+
+  it("gives a new listener the current statuses", async () => {
+    await startAllSyncs();
+    finishSync(mockWorkerInstances[0]);
+    const listener = vi.fn();
+    onSyncStatusChange(listener);
+    expect(listener.mock.calls[0][0]).toContainEqual(expect.objectContaining({ lastSyncAt: 123 }));
+  });
+
+  it.each(["running", "finished"])("stops a %s sync for a reset when the database key is missing", async (state) => {
+    await startAllSyncs();
+    if (state === "finished") finishSync(mockWorkerInstances[0]);
+    mockKeyMissing = true;
+    try {
+      await expect(stopAllSyncs()).resolves.toBeUndefined();
+    } finally {
+      mockKeyMissing = false;
+    }
+    expect(getSyncStatus()).toMatchObject({ running: false, message: "" });
+  });
+
+  it("forgets finished statuses when everything stops", async () => {
+    await startAllSyncs();
+    finishSync(mockWorkerInstances[0]);
+    const listener = vi.fn();
+    onSyncStatusChange(listener);
+    await stopAllSyncs();
+    const statuses = listener.mock.lastCall?.[0] as { lastSyncAt?: number }[];
+    expect(statuses.every((status) => status.lastSyncAt === undefined)).toBe(true);
   });
 
   afterEach(async () => {

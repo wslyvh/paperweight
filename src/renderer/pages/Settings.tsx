@@ -48,7 +48,7 @@ export default function Settings() {
   const [connection, setConnection] = useState<EmailConnection | null>(null);
   const [launchError, setLaunchError] = useState(false);
   const [launch, setLaunch] = useState(() => window.api.getSettings());
-  const { autoLaunch, launchMinimized } = launch;
+  const { autoLaunch, launchMinimized, closeToTray } = launch;
   const [colorTheme, setColorTheme] = useState<ColorTheme>(readColorTheme);
   const [agentAccess, setAgentAccess] = useState<AgentAccess>(
     () => window.api.getSettings().agentAccess ?? "off",
@@ -109,6 +109,15 @@ export default function Settings() {
       await window.api.saveSettings(settings);
     } catch {
       setLaunchError(true);
+    }
+    setLaunch(window.api.getSettings());
+  }
+
+  async function changeCloseToTray(enabled: boolean) {
+    try {
+      await window.api.saveSettings({ closeToTray: enabled });
+    } catch {
+      // Reloading below puts the toggle back to the saved value.
     }
     setLaunch(window.api.getSettings());
   }
@@ -606,10 +615,27 @@ export default function Settings() {
                 <span className="text-sm font-medium">Open in background</span>
               </label>
               <p className="text-xs text-base-content/50 ml-12">
-                Start hidden when auto-launched at login
+                Start in the system tray at login
               </p>
             </div>
           )}
+          <div className="form-control">
+            <label className="label cursor-pointer justify-start gap-3">
+              <input
+                type="checkbox"
+                className="toggle toggle-primary toggle-sm"
+                disabled={closeToTray === undefined}
+                checked={!!closeToTray}
+                onChange={(e) => void changeCloseToTray(e.target.checked)}
+              />
+              <span className="text-sm font-medium">Keep running when closed</span>
+            </label>
+            <p className="text-xs text-base-content/50 ml-12">
+              {closeToTray === undefined
+                ? "Needs a system tray, which is unavailable right now."
+                : "Close to the system tray and keep syncing. Turn off to quit instead."}
+            </p>
+          </div>
         </div>
       </div>
 

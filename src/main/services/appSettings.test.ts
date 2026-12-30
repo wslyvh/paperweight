@@ -3,10 +3,12 @@ import { buildAppSettings } from "./appSettings";
 import { getActiveEmail, listAccounts } from "../credentials";
 import { getGlobalSetting } from "./globalSettings";
 import { getSetting } from "./settings";
+import { isTrayAvailable } from "../windowLifecycle";
 
 vi.mock("electron", () => ({ app: { getLoginItemSettings: () => { throw new Error("Permission denied"); } } }));
 vi.mock("../credentials", () => ({ getActiveEmail: vi.fn(), listAccounts: vi.fn() }));
 vi.mock("./globalSettings", () => ({ getGlobalSetting: vi.fn() }));
+vi.mock("../windowLifecycle", () => ({ isTrayAvailable: vi.fn() }));
 vi.mock("./settings", () => ({ getSetting: vi.fn() }));
 
 const mockedGetActiveEmail = vi.mocked(getActiveEmail);
@@ -17,6 +19,7 @@ const mockedGetSetting = vi.mocked(getSetting);
 describe("buildAppSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(isTrayAvailable).mockReturnValue(true);
     vi.stubEnv("PAPERWEIGHT_SEED", "synthetic");
   });
 
@@ -36,6 +39,7 @@ describe("buildAppSettings", () => {
       colorTheme: "dim",
       agentAccess: "off",
       agentMaskPersonalData: true,
+      closeToTray: true,
     });
     expect(mockedListAccounts).not.toHaveBeenCalled();
     expect(mockedGetSetting).not.toHaveBeenCalled();
@@ -58,6 +62,7 @@ describe("buildAppSettings", () => {
       colorTheme: "silk",
       agentAccess: "off",
       agentMaskPersonalData: true,
+      closeToTray: true,
     });
     expect(mockedListAccounts).not.toHaveBeenCalled();
     expect(mockedGetSetting).not.toHaveBeenCalled();
@@ -88,9 +93,23 @@ describe("buildAppSettings", () => {
       colorTheme: "dim",
       agentAccess: "read",
       agentMaskPersonalData: true,
+      closeToTray: true,
     });
     expect(mockedListAccounts).toHaveBeenCalledTimes(1);
     expect(mockedGetSetting).toHaveBeenCalledWith("userName");
+  });
+
+  it("quits on close only when the user turned the tray off", () => {
+    mockedGetActiveEmail.mockReturnValue(undefined);
+    mockedGetGlobalSetting.mockImplementation((key) => key === "closeToTray" ? false : undefined);
+    expect(buildAppSettings().closeToTray).toBe(false);
+  });
+
+  it("omits the close setting when there is no tray to close to", () => {
+    mockedGetActiveEmail.mockReturnValue(undefined);
+    mockedGetGlobalSetting.mockReturnValue(undefined);
+    vi.mocked(isTrayAvailable).mockReturnValue(false);
+    expect(buildAppSettings().closeToTray).toBeUndefined();
   });
 
   it("preserves unrelated settings when the login item cannot be read", () => {
