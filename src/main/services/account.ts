@@ -408,7 +408,7 @@ async function bulkActionVendorMessages(
             }
           } catch (err) {
             failed = true;
-            actionLog.error(`${label}: failed on message ${id}: ${err instanceof Error ? err.message : String(err)}`);
+            actionLog.error(`${label}: message move failed: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
         if (failed) {

@@ -1,8 +1,25 @@
+import type { ImapFlow } from "imapflow";
 import type { MockedFunction } from "vitest";
 import { vi } from "vitest";
-// Stub credentials, settings and logging so the pure parse helpers load alone.
+
+const imap = vi.hoisted(() => ({
+  messageMove: vi.fn<ImapFlow["messageMove"]>(),
+  release: vi.fn(),
+}));
+vi.mock("imapflow", () => ({
+  ImapFlow: class {
+    on() {}
+    removeListener() {}
+    async connect() {}
+    async list() { return [{ path: "Trash" }, { path: "Junk" }]; }
+    async getMailboxLock() { return { release: imap.release }; }
+    messageMove = imap.messageMove;
+  },
+}));
 vi.mock("../services/settings", () => ({ getSetting: () => undefined }));
-vi.mock("../credentials", () => ({ loadCredentials: () => undefined }));
+vi.mock("../credentials", () => ({
+  loadCredentials: async () => ({ imap: { username: "fixture@example.test" } }),
+}));
 vi.mock("../utils/log", () => ({
   syncLog: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -18,7 +35,36 @@ vi.mock("@paperweight/analysis", async () => ({
 import { simpleParser } from "mailparser";
 import { analyzeMessage } from "@paperweight/analysis";
 import type { Analysis, RawMessage } from "@paperweight/analysis";
-import { buildHeaderPairs, parseImapMessage } from "./imap";
+import { buildHeaderPairs, createImapProvider, parseImapMessage } from "./imap";
+
+describe.each([
+  { action: "trashMessage", destination: "Trash" },
+  { action: "markAsSpam", destination: "Junk" },
+] as const)("$action", ({ action, destination }) => {
+  beforeEach(() => {
+    imap.messageMove.mockReset();
+    imap.release.mockClear();
+  });
+
+  it("reports an unconfirmed move as a failure and releases the mailbox", async () => {
+    const provider = createImapProvider();
+    await provider.connect();
+    imap.messageMove.mockResolvedValueOnce(false);
+
+    await expect(provider[action]("imap-42")).rejects.toThrow("IMAP move not confirmed");
+    expect(imap.messageMove).toHaveBeenCalledExactlyOnceWith("42", destination, { uid: true });
+    expect(imap.release).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a successful move without a UID map", async () => {
+    const provider = createImapProvider();
+    await provider.connect();
+    imap.messageMove.mockResolvedValueOnce({ path: "INBOX", destination });
+
+    await expect(provider[action]("imap-42")).resolves.toBeUndefined();
+    expect(imap.release).toHaveBeenCalledOnce();
+  });
+});
 
 const mockAnalyze = analyzeMessage as MockedFunction<typeof analyzeMessage>;
 

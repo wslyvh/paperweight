@@ -291,7 +291,8 @@ export function createImapProvider(
 
       const lock = await client.getMailboxLock(await getScanMailbox());
       try {
-        await client.messageMove(`${uid}`, trashMailbox.path, { uid: true });
+        const moved = await client.messageMove(`${uid}`, trashMailbox.path, { uid: true });
+        if (!moved) throw new Error("IMAP move not confirmed");
       } finally {
         lock.release();
       }
@@ -312,7 +313,8 @@ export function createImapProvider(
 
       const lock = await client.getMailboxLock(await getScanMailbox());
       try {
-        await client.messageMove(`${uid}`, spamMailbox.path, { uid: true });
+        const moved = await client.messageMove(`${uid}`, spamMailbox.path, { uid: true });
+        if (!moved) throw new Error("IMAP move not confirmed");
       } finally {
         lock.release();
       }
