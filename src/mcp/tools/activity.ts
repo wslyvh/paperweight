@@ -1,3 +1,5 @@
+import { CASE_OUTCOMES } from "../../shared/types";
+import { companyKey } from "../../shared/companyKey";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { READ_ONLY_TOOL_ANNOTATIONS } from "../annotations";
@@ -35,7 +37,7 @@ export function registerActivityTools(server: McpServer): void {
           actionedAt: z.number().nonnegative(),
           caseId: z.string().optional(),
           caseRequestType: z.enum(["access", "deletion"]).optional(),
-          caseOutcome: z.enum(["resolved", "escalated", "delivery_failed"]).optional(),
+          caseOutcome: z.enum(CASE_OUTCOMES).optional(),
         })),
       }),
     },
@@ -50,7 +52,7 @@ export function registerActivityTools(server: McpServer): void {
           limit,
           items: result.entries.map((entry) => ({
             companyKey: mailboxReference(
-              entry.vendorSlug ?? entry.vendorDomain ?? String(entry.vendorId),
+              companyKey({ root_domain: entry.vendorDomain }),
             ),
             companyName: entry.vendorName,
             companyDomain: entry.vendorDomain,

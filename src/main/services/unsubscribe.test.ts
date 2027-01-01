@@ -170,6 +170,46 @@ describe("unsubscribeVendor", () => {
     expect(markList).not.toHaveBeenCalled();
   });
 
+  it("uses the selected fallback rather than silently switching to a higher-priority target", async () => {
+    const fallback = { method: "footer", url: "mailto:leave@example.test?body=Stop" } as const;
+    const browser = { method: "list-unsubscribe", url: "https://example.test/unsub" } as const;
+    getMethods.mockReturnValue([browser, fallback]);
+    send.mockResolvedValue({ success: true });
+
+    await expect(unsubscribeVendor(42, fallback)).resolves.toMatchObject({ status: "unsubscribed", method: "email" });
+    expect(send).toHaveBeenCalledWith("leave@example.test", "", "Stop");
+    expect(markList).toHaveBeenCalledWith(42, fallback.url);
+  });
+
+  it("rejects a stale or altered selection without sending to a different target", async () => {
+    const url = "mailto:leave@example.test";
+    getMethods.mockReturnValue([{ method: "list-unsubscribe", url }]);
+    send.mockResolvedValue({ success: true });
+    await expect(unsubscribeVendor(42, { method: "footer", url })).resolves.toMatchObject({ status: "not_available" });
+    await expect(unsubscribeVendor(42, { method: "list-unsubscribe", url: "mailto:other@example.test" }))
+      .resolves.toMatchObject({ status: "not_available" });
+    expect(send).not.toHaveBeenCalled();
+    expect(markList).not.toHaveBeenCalled();
+  });
+
+  it("keeps browser priority for interactive requests but skips it in automatic mode", async () => {
+    const browser = { method: "list-unsubscribe", url: "https://example.test/unsub" } as const;
+    const url = "mailto:leave@example.test";
+    getMethods.mockReturnValue([browser, { method: "footer", url }]);
+    send.mockResolvedValue({ success: false, error: "Send failed" });
+
+    await expect(unsubscribeVendor(42)).resolves.toMatchObject({ status: "manual_required", url: browser.url });
+    await expect(unsubscribeVendor(42, "automatic")).resolves.toEqual({ status: "failed", method: "email", error: "Send failed" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(markList).not.toHaveBeenCalled();
+  });
+
+  it("leaves browser-only targets pending without a browser action in automatic mode", async () => {
+    getMethods.mockReturnValue([{ method: "footer", url: "https://example.test/unsub" }]);
+    await expect(unsubscribeVendor(42, "automatic")).resolves.toEqual({ status: "not_available", remainingTargets: 1 });
+    expect(markList).not.toHaveBeenCalled();
+  });
+
   it("does nothing when no unsubscribe method is available", async () => {
     getMethods.mockReturnValue([]);
 

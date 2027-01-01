@@ -8,13 +8,18 @@ vi.mock("../utils/log", () => {
 
 import { getDb, initDb } from "../db";
 import {
+  getVendorDetail,
   enrichVendorCategories,
   matchVendorCompanies,
   getCompanyRelationship,
   queryVendors,
   updateVendorFlags,
+  updateVendor,
 } from "./vendors";
-import { requestDefaults } from "./gdprActions";
+import { requestDefaults, sendCaseMessage, sendPrivacyRequest } from "./gdprActions";
+import { createGdprCase } from "./cases";
+import { sendEmail } from "./email";
+import * as settings from "./settings";
 import type { PiiType } from "@shared/types";
 
 function insertVendor(domain: string): number {
@@ -71,7 +76,8 @@ beforeAll(() => {
       slug TEXT PRIMARY KEY,
       domains TEXT,
       name TEXT,
-      categories TEXT
+      categories TEXT, address TEXT, web TEXT, webform TEXT, email TEXT, phone TEXT,
+      runs TEXT, comments TEXT, suggested_transport_medium TEXT
     );
   `);
 });
@@ -87,12 +93,23 @@ beforeEach(() => {
      UPDATE global.profile SET country = NULL WHERE id = 1;
      DELETE FROM messages;
      DELETE FROM vendors;
-     DELETE FROM companies.companies;`,
+     DELETE FROM companies.companies;
+     INSERT INTO companies.companies(slug, domains) VALUES
+       ('one', 'one.test,shared.test'), ('two', 'shared.test'), ('beta', 'co.id');
+     UPDATE companies.companies SET email = 'privacy@beta.co.id' WHERE slug = 'beta';`,
   );
 });
 
 // The filter's predicates must stay identical to getVendorPiiSummary's. If they
 // drift, the Accounts page promises a company whose detail page shows nothing.
+it("keeps the previous account email when an invalid edit is submitted", () => {
+  const id = insertVendor("example.test");
+  updateVendor(id, { account_email: " alias+shop@example.test " });
+  expect(() => updateVendor(id, { account_email: "alias@" })).toThrow(/email/i);
+  expect(getDb().prepare("SELECT account_email FROM vendors WHERE id = ?").get(id))
+    .toEqual({ account_email: "alias+shop@example.test" });
+});
+
 describe("queryVendors piiType filter", () => {
   it("lists a company with a visible finding of that type", () => {
     const vid = insertVendor("acme.com");
@@ -432,10 +449,48 @@ describe("Mailing Lists actionability", () => {
   });
 });
 
+it("keeps accounts separate when they share a directory entry", () => {
+  for (const domain of ["first.test", "second.test"]) {
+    insertMsg(domain, insertVendor(domain), domain);
+  }
+  getDb().exec("UPDATE vendors SET company_slug = 'shared'");
+  expect(() => getVendorDetail("shared")).toThrow();
+  for (const domain of ["first.test", "second.test"]) {
+    expect(getVendorDetail(domain).allMessages.map(m => m.id)).toEqual([domain]);
+  }
+});
+
+it("blocks requests and due reminders on legacy suffix groups before catalogue reconciliation", async () => {
+  const vendorId = insertVendor("co.id");
+  const db = getDb();
+  db.exec(`UPDATE vendors SET company_slug = 'beta';
+    INSERT INTO messages (id, vendor_id, sender_email, date, type, received_address, account_reference) VALUES
+      ('a', ${vendorId}, 'support@alpha.co.id', 1, 'update', 'me@example.test', 'ALPHA'),
+      ('b', ${vendorId}, 'privacy@beta.co.id', 2, 'update', 'other@example.test', 'BETA')`);
+  const mailbox = "me@example.test";
+  const approval = vi.fn(async () => "declined" as const);
+  const pro = vi.spyOn(settings, "requirePro").mockResolvedValue(undefined);
+  try {
+    await expect(sendPrivacyRequest({ vendorId, companyKey: "co.id", requestType: "access" }, mailbox, approval))
+      .resolves.toEqual({ status: "no_recipient" });
+    const legacy = createGdprCase({ vendorId, requestType: "access", recipientEmail: "privacy@beta.co.id",
+      openedAt: Date.now() - 15 * 86400000 });
+    await expect(sendCaseMessage(legacy.id, "reminder", mailbox, approval))
+      .resolves.toEqual({ status: "recipient_mismatch" });
+    expect(approval).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(getVendorDetail("co.id").company).toBeUndefined();
+    expect(getCompanyRelationship(vendorId).references).toEqual([]);
+    expect(getVendorDetail("co.id").receivedAddresses).toEqual([]);
+    matchVendorCompanies();
+    expect(db.prepare("SELECT company_slug FROM vendors").pluck().get()).toBeNull();
+  } finally {
+    pro.mockRestore();
+  }
+});
+
 it("removes name-only and ambiguous matches and keeps unique domains", () => {
   const db = getDb();
-  db.exec(`INSERT INTO companies.companies(slug, domains) VALUES
-    ('one', 'one.test,shared.test'), ('two', 'shared.test')`);
   for (const domain of ["one.test", "shared.test", "other.test"]) insertVendor(domain);
   db.exec("UPDATE vendors SET company_slug = 'two'");
   matchVendorCompanies();

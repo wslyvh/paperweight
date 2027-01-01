@@ -7,7 +7,8 @@ import { getActiveEmail } from "../credentials";
 const mailboxWrites = new Set<string>([
   IPC.markListUnsubscribed, IPC.markVendorReviewed,
   IPC.setVendorAccountEmail, IPC.addWhitelistEntry, IPC.removeWhitelistEntry,
-  IPC.trashVendorMessages, IPC.reportSpamVendor, IPC.executeRfc8058,
+  IPC.trashVendorMessages, IPC.reportSpamVendor, IPC.unsubscribeVendor,
+  IPC.runBulkMail,
   IPC.openUnsubscribeUrl, IPC.sendEmail, IPC.sendPrivacyRequest, IPC.sendCaseMessage,
   IPC.createGdprCase, IPC.closeGdprCase,
   IPC.reopenGdprCase, IPC.escalateGdprCase,

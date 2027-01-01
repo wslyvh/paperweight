@@ -1,4 +1,5 @@
 import type { CompanyRelationship, Vendor, VendorDetail } from "../types";
+import { getVendorDomain, isVendorDomain } from "../vendorDomain";
 import { detectLanguageFromDomain } from "./resolution";
 
 function isNoReplyEmail(email: string): boolean {
@@ -28,15 +29,21 @@ const general = new Set([
 
 export function pickGdprContactEmail(
   company: VendorDetail["company"],
+  domain: string | undefined,
   senders: VendorDetail["senders"],
 ): string | undefined {
+  if (!isVendorDomain(domain)) return;
   const email = company?.email?.trim();
   if (email && validRecipient(email)) return email;
-  const candidates = senders.map(s => s.sender_email?.trim()).filter(e => e && validRecipient(e));
+  const candidates = senders.map(s => s.sender_email?.trim()).filter(e => e && matchesVendorDomain(e, domain));
   const local = (address: string) => address.split("@")[0].toLowerCase();
   return candidates.find(e => privacy.has(local(e)))
-    ?? candidates.find(e => general.has(local(e)))
-    ?? candidates[0];
+    ?? candidates.find(e => general.has(local(e)));
+}
+
+export function matchesVendorDomain(address: string, domain?: string): boolean {
+  if (!domain || !validRecipient(address)) return false;
+  return getVendorDomain(address) === domain.toLowerCase();
 }
 
 export function ancientAccountWarning(vendor: Vendor): string | undefined {
@@ -59,7 +66,7 @@ export function requestContactDefaults(
 ) {
   return {
     requester: vendor.account_email ?? receivedAddresses[0]?.address ?? mailbox,
-    recipient: pickGdprContactEmail(company, senders) ?? "",
+    recipient: pickGdprContactEmail(company, vendor.root_domain, senders) ?? "",
     language: detectLanguageFromDomain(vendor.root_domain),
   };
 }

@@ -1,3 +1,4 @@
+import { companyKey } from "../../shared/companyKey";
 import { useActionAccess } from "../context/LicenseContext";
 import { useEffect, useCallback, useState, type ReactNode } from "react";
 import { useParams, useNavigate, useLocation } from "react-router";
@@ -26,7 +27,10 @@ import {
   validRecipient,
 } from "@shared/gdpr/contact";
 import { RISK_CATEGORIES, RISK_LEVELS } from "@shared/vendor-risk";
-import { getRootDomain, parseMailto, PAPERWEIGHT_UNSUB_BODY } from "@shared/utils";
+import { getRootDomain, parseMailto } from "@shared/utils";
+import { isVendorDomain } from "@shared/vendorDomain";
+import { selectUnsubscribe, unsubscribeMethod } from "@shared/unsubscribe";
+import UnsubscribeModal from "../components/UnsubscribeModal";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -123,45 +127,13 @@ function EmailsBySender({
   );
 }
 
-function methodDescription(method: string, url: string): string {
-  if (method === "rfc8058") {
-    return "Automatically send an unsubscribe request.";
+function methodDescription(entry: UnsubscribeEntry): string {
+  switch (unsubscribeMethod(entry)) {
+    case "one_click": return "Automatically send an unsubscribe request.";
+    case "email": return "Sends an unsubscribe email from your account.";
+    case "browser": return "Opens the unsubscribe page in your browser.";
   }
-  if (url.startsWith("mailto:")) {
-    return "Sends an unsubscribe email from your account.";
-  }
-  return "Opens the unsubscribe page in your browser.";
 }
-
-function unsubDescription(
-  entry: UnsubscribeEntry,
-  vendorName: string,
-) {
-  if (entry.method === "rfc8058") {
-    return (
-      <>
-        An unsubscribe request will be sent to <strong>{vendorName}</strong>{" "}
-        automatically.
-      </>
-    );
-  }
-  if (entry.url.startsWith("mailto:")) {
-    return (
-      <>
-        Paperweight will send an unsubscribe email from your account to{" "}
-        <strong>{vendorName}</strong>.
-      </>
-    );
-  }
-  return (
-    <>
-      The unsubscribe page for <strong>{vendorName}</strong> will open in your
-      browser. Complete the process there.
-    </>
-  );
-}
-
-const UNSUB_METHOD_PRIORITY = ["rfc8058", "list-unsubscribe", "footer"] as const;
 
 function unsubSenderKey(entry: UnsubscribeEntry): string {
   return entry.senderEmail?.toLowerCase() || unsubTarget(entry);
@@ -170,7 +142,7 @@ function unsubSenderKey(entry: UnsubscribeEntry): string {
 function unsubTarget(entry: UnsubscribeEntry): string {
   if (entry.senderEmail) return entry.senderEmail;
   const url = entry.url.replace(/^<|>$/g, "").trim();
-  if (url.startsWith("mailto:")) return parseMailto(url).to;
+  if (/^mailto:/i.test(url)) return parseMailto(url).to;
   try {
     return new URL(url).hostname;
   } catch {
@@ -302,6 +274,12 @@ function WhitelistSection({
   );
 }
 
+async function loadDetail(groupKey: string) {
+  const detail = await window.api.getVendorDetail(decodeURIComponent(groupKey));
+  const unsubscribeMethods = await window.api.getAllUnsubscribeMethods(detail.vendor.id);
+  return { ...detail, unsubscribeMethods };
+}
+
 export default function AccountDetail() {
   const allowAction = useActionAccess();
   const { groupKey } = useParams<{ groupKey: string }>();
@@ -320,7 +298,7 @@ export default function AccountDetail() {
   } | null;
 
   const accountNav = locState?.accountNav ?? null;
-  const [detail, setDetail] = useState<VendorDetail>();
+  const [detail, setDetail] = useState<VendorDetail & { unsubscribeMethods: UnsubscribeEntry[] }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [riskOpen, setRiskOpen] = useState(false);
@@ -333,18 +311,6 @@ export default function AccountDetail() {
   const [requestEmail, setRequestEmail] = useState("");
   const [recipientEmail, setRecipientEmail] = useState("");
   const [pendingUnsub, setPendingUnsub] = useState<UnsubscribeEntry | null>(null);
-  const [unsubCheck, setUnsubCheck] = useState<{
-    entry: UnsubscribeEntry;
-    trashAlso: boolean;
-    errorMessage?: string;
-  } | null>(null);
-  const [unsubResult, setUnsubResult] = useState<{
-    entry: UnsubscribeEntry;
-    kind: "success" | "failure";
-    fallbackMethods: UnsubscribeEntry[];
-    trashAlso: boolean;
-    errorMessage?: string;
-  } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
@@ -373,8 +339,6 @@ export default function AccountDetail() {
     setDoneIds(new Set());
     setActiveItemId(null);
     setPendingUnsub(null);
-    setUnsubCheck(null);
-    setUnsubResult(null);
     setPendingDelete(null);
     setDeleteError(undefined);
     setWhitelistModalOpen(false);
@@ -384,7 +348,7 @@ export default function AccountDetail() {
     setPendingGdprRecord(undefined);
     setVendorCases([]);
     Promise.all([
-      window.api.getVendorDetail(decodeURIComponent(groupKey)),
+      loadDetail(groupKey),
       window.api.getWhitelistEntries(),
       window.api.getSettings(),
       window.api.getAccountInfo(),
@@ -410,7 +374,7 @@ export default function AccountDetail() {
 
   const refreshDetail = useCallback(async () => {
     if (!groupKey) return;
-    const d = await window.api.getVendorDetail(decodeURIComponent(groupKey));
+    const d = await loadDetail(groupKey);
     setDetail(d);
     const cases = await window.api.queryGdprCases({ vendorId: d.vendor.id });
     setVendorCases(cases);
@@ -446,7 +410,7 @@ export default function AccountDetail() {
         const prevQuery = { ...vendorQuery, page: page - 1 };
         const data = await window.api.queryVendors(prevQuery);
         if (data.vendors.length > 0) {
-          const newGroupKeys = data.vendors.map(v => v.root_domain ?? v.company_slug ?? String(v.id));
+          const newGroupKeys = data.vendors.map(v => companyKey(v));
           navigate(`/accounts/${encodeURIComponent(newGroupKeys[newGroupKeys.length - 1])}`, {
             state: { accountNav: { groupKeys: newGroupKeys, currentIndex: newGroupKeys.length - 1, vendorQuery: prevQuery, total, restoreState: accountNav.restoreState } },
           });
@@ -462,7 +426,7 @@ export default function AccountDetail() {
         const nextQuery = { ...vendorQuery, page: page + 1 };
         const data = await window.api.queryVendors(nextQuery);
         if (data.vendors.length > 0) {
-          const newGroupKeys = data.vendors.map(v => v.root_domain ?? v.company_slug ?? String(v.id));
+          const newGroupKeys = data.vendors.map(v => companyKey(v));
           navigate(`/accounts/${encodeURIComponent(newGroupKeys[0])}`, {
             state: { accountNav: { groupKeys: newGroupKeys, currentIndex: 0, vendorQuery: nextQuery, total, restoreState: accountNav.restoreState } },
           });
@@ -668,21 +632,15 @@ export default function AccountDetail() {
   // can't identify a list. Group by sender address instead: one unsubscribe
   // target per sender, keeping one alternative per method (newest first).
   const unsubBySender = new Map<string, UnsubscribeEntry[]>();
-  for (const msg of detail?.bulkMessages ?? []) {
-    const method = msg.unsubscribe_method;
-    const url = msg.unsubscribe_url;
-    if (!method || method === "none" || !url) continue;
-    const entry: UnsubscribeEntry = { url, method, senderEmail: msg.sender_email };
+  for (const entry of detail.unsubscribeMethods) {
     const key = unsubSenderKey(entry);
     const alternatives = unsubBySender.get(key) ?? [];
-    if (alternatives.some((m) => m.method === method)) continue;
+    if (alternatives.some((m) => m.method === entry.method)) continue;
     alternatives.push(entry);
     unsubBySender.set(key, alternatives);
   }
-  const unsubMethods: UnsubscribeEntry[] = [...unsubBySender.values()].map(
-    (alternatives) =>
-      UNSUB_METHOD_PRIORITY.map((p) => alternatives.find((m) => m.method === p)).find(Boolean) ??
-      alternatives[0],
+  const unsubMethods = [...unsubBySender.values()].map(
+    alternatives => selectUnsubscribe(alternatives) ?? alternatives[0],
   );
   // Other ways to unsubscribe from the same sender, for when the first fails.
   const unsubFallbacks = (entry: UnsubscribeEntry): UnsubscribeEntry[] =>
@@ -693,10 +651,9 @@ export default function AccountDetail() {
   const twoYearsAgo = now - TWO_YEARS_MS;
   const ancientWarning = ancientAccountWarning(vendor);
 
-  const activeBulkMessages = detail.bulkMessages.filter(
-    (m) => m.date > twoYearsAgo && m.status == null
+  const hasActiveSubscription = unsubMethods.length > 0 && detail.bulkMessages.some(
+    m => m.date > twoYearsAgo && m.status == null
   );
-  const hasActiveSubscription = activeBulkMessages.length > 0 && unsubMethods.length > 0;
   const bulkCount = detail.bulkMessageCount;
   const totalCount = vendor.message_count;
   // Ancient: last seen > 10yr ago — company may no longer exist, so suggest verifying first.
@@ -705,8 +662,9 @@ export default function AccountDetail() {
   const isAncientAccount = !!ancientWarning;
   const isStaleAccount = !!(vendor.last_seen && vendor.last_seen < twoYearsAgo && !isAncientAccount && totalCount >= 5);
   const allEmailsAreMarketing = bulkCount > 0 && bulkCount === totalCount;
-  const showDeleteMarketing = allEmailsAreMarketing;
-  const showDeleteAll = totalCount > 0 && !allEmailsAreMarketing;
+  const canManageMail = isVendorDomain(vendor.root_domain);
+  const showDeleteMarketing = canManageMail && allEmailsAreMarketing;
+  const showDeleteAll = canManageMail && totalCount > 0 && !allEmailsAreMarketing;
 
   const actionItems: string[] = [
     ...(anyLikelyAffected ? ["breachReview", "breachAccess", "breachDeletion"] : []),
@@ -752,211 +710,6 @@ export default function AccountDetail() {
       document.getElementById("breach-alert")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
-
-  const handleUnsubscribeConfirm = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!pendingUnsub || !detail) return;
-    const entry = pendingUnsub;
-    const vendorId = detail.vendor.id;
-    const origin = viewedMailboxEmail();
-    setActionLoading(true);
-    try {
-      if (entry.method === "rfc8058") {
-        const fallbackMethods = unsubFallbacks(entry);
-        const result = await window.api.executeRfc8058(entry.url);
-        setPendingUnsub(null);
-        if (result.success) {
-          requireSameMailbox(origin);
-          await window.api.markListUnsubscribed(vendorId, entry.url);
-          setUnsubResult({
-            entry,
-            kind: "success",
-            fallbackMethods: [],
-            trashAlso: true,
-          });
-        } else {
-          setUnsubResult({
-            entry,
-            kind: "failure",
-            fallbackMethods,
-            trashAlso: true,
-            errorMessage: result.error,
-          });
-        }
-      } else if (entry.url.startsWith("mailto:")) {
-        const { to, subject, body } = parseMailto(entry.url);
-        const fallbackMethods = unsubFallbacks(entry);
-        const result = await window.api.sendEmail(to, subject, body || PAPERWEIGHT_UNSUB_BODY);
-        setPendingUnsub(null);
-        if (result.success) {
-          requireSameMailbox(origin);
-          await window.api.markListUnsubscribed(vendorId, entry.url);
-          setUnsubResult({
-            entry,
-            kind: "success",
-            fallbackMethods: [],
-            trashAlso: true,
-          });
-        } else {
-          setUnsubResult({
-            entry,
-            kind: "failure",
-            fallbackMethods,
-            trashAlso: true,
-            errorMessage: result.error,
-          });
-        }
-      } else {
-        await window.api.openUnsubscribeUrl(entry.url);
-        setPendingUnsub(null);
-        setUnsubCheck({ entry, trashAlso: true });
-      }
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubResultDone = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubResult || !detail) return;
-    const { entry, trashAlso } = unsubResult;
-    setActionLoading(true);
-    try {
-      if (trashAlso) {
-        const result = await window.api.trashVendorMessages(detail.vendor.id, [...MARKETING_ACTION_TYPES]);
-        if (!result.success) {
-          setUnsubResult({
-            ...unsubResult,
-            errorMessage: result.error ?? "Unsubscribed, but couldn't move emails to trash.",
-          });
-          return;
-        }
-      }
-      setUnsubResult(null);
-      setDoneIds((prev) => new Set(prev).add(`unsub-${entry.url}`));
-      setActiveItemId(null);
-      await refreshDetail();
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubResultSpam = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubResult || !detail) return;
-    const { entry } = unsubResult;
-    setActionLoading(true);
-    try {
-      const result = await window.api.reportSpamVendor(detail.vendor.id);
-      if (!result.success) {
-        setUnsubResult({
-          ...unsubResult,
-          errorMessage: result.error ?? "Failed to report spam.",
-        });
-        return;
-      }
-      setUnsubResult(null);
-      setDoneIds((prev) => new Set(prev).add(`unsub-${entry.url}`));
-      setActiveItemId(null);
-      await refreshDetail();
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubResultFallback = async (
-    fallbackEntry: UnsubscribeEntry,
-  ): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubResult || !detail) return;
-    const { entry } = unsubResult;
-    const origin = viewedMailboxEmail();
-    setActionLoading(true);
-    try {
-      if (fallbackEntry.url.startsWith("mailto:")) {
-        const { to, subject, body } = parseMailto(fallbackEntry.url);
-        const result = await window.api.sendEmail(to, subject, body || PAPERWEIGHT_UNSUB_BODY);
-        if (result.success) {
-          requireSameMailbox(origin);
-          await window.api.markListUnsubscribed(detail.vendor.id, fallbackEntry.url);
-          setUnsubResult({
-            entry,
-            kind: "success",
-            fallbackMethods: [],
-            trashAlso: unsubResult.trashAlso,
-          });
-        } else {
-          // Stay in the failure modal but surface the new error.
-          setUnsubResult({
-            ...unsubResult,
-            errorMessage: result.error ?? "Could not send the unsubscribe email.",
-          });
-        }
-      } else {
-        await window.api.openUnsubscribeUrl(fallbackEntry.url);
-        setUnsubResult(null);
-        setUnsubCheck({ entry, trashAlso: true });
-      }
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubCheckDone = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubCheck || !detail) return;
-    const { entry, trashAlso } = unsubCheck;
-    const origin = viewedMailboxEmail();
-    setActionLoading(true);
-    try {
-      requireSameMailbox(origin);
-      await window.api.markListUnsubscribed(detail.vendor.id, entry.url);
-      if (trashAlso) {
-        requireSameMailbox(origin);
-        const result = await window.api.trashVendorMessages(detail.vendor.id, [...MARKETING_ACTION_TYPES]);
-        if (!result.success) {
-          setUnsubCheck(null);
-          setUnsubResult({
-            entry,
-            kind: "success",
-            fallbackMethods: [],
-            trashAlso,
-            errorMessage: result.error ?? "Unsubscribed, but couldn't move emails to trash.",
-          });
-          return;
-        }
-      }
-      setUnsubCheck(null);
-      setDoneIds((prev) => new Set(prev).add(`unsub-${entry.url}`));
-      setActiveItemId(null);
-      await refreshDetail();
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubCheckSpam = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubCheck || !detail) return;
-    const { entry } = unsubCheck;
-    setActionLoading(true);
-    try {
-      const result = await window.api.reportSpamVendor(detail.vendor.id);
-      if (!result.success) {
-        setUnsubCheck({
-          ...unsubCheck,
-          errorMessage: result.error ?? "Failed to report spam.",
-        });
-        return;
-      }
-      setUnsubCheck(null);
-      setDoneIds((prev) => new Set(prev).add(`unsub-${entry.url}`));
-      setActiveItemId(null);
-      await refreshDetail();
-    } finally {
-      setActionLoading(false);
-    }
-  };
 
   const handleDeleteConfirm = async (): Promise<void> => {
     if (!allowAction("execute")) return;
@@ -1038,7 +791,7 @@ export default function AccountDetail() {
     const next = (address ?? requesterEmail).trim();
     // Validate what is about to be saved, not what the field held before it.
     // Clearing the field and then picking a chip has to save the chip.
-    if (!next.includes("@")) return;
+    if (!validAddress(next)) return;
     if ((detail.vendor.account_email ?? "") === next) return;
     await window.api.setVendorAccountEmail(detail.vendor.id, next);
     setDetail({
@@ -1091,10 +844,6 @@ export default function AccountDetail() {
       const result = await window.api.sendPrivacyRequest(
         original, recovery ? { messageId: recovery.messageId } : undefined,
       );
-      if (result.status === "failed") {
-        setGdprSendError("Could not send the request.");
-        return;
-      }
       if (result.status === "no_recipient" || result.status === "active_case_exists") {
         setGdprSendError(
           result.status === "active_case_exists"
@@ -1106,13 +855,13 @@ export default function AccountDetail() {
       if (result.status === "sent_case_failed") {
         setPendingGdprRecord({
           request: original,
-          messageId: result.messageId,
+          messageId: result.messageId ?? result.recoveryId,
         });
         setGdprSendError("Could not save the case.");
         return;
       }
       if (result.status !== "sent" || result.caseId === undefined) {
-        setGdprSendError("Could not send the request.");
+        setGdprSendError(recovery ? "Already sent. Check Sent and cases. Do not resend." : "Could not send the request.");
         return;
       }
       setConfirmation(undefined);
@@ -1423,7 +1172,9 @@ export default function AccountDetail() {
         {/* Actions tab */}
         <div className={`tab-content mt-2 rounded-box bg-base-100/50 w-full px-4 py-3 ${activeTab === "actions" ? "!block" : ""}`}>
           {actionItems.length === 0 ? (
-            <p className="text-base-content/50 text-sm">No recommended actions for this company.</p>
+            <p className="text-base-content/50 text-sm">
+              {canManageMail ? "No recommended actions for this company." : "This group may include several companies. Manage these messages in your mailbox."}
+            </p>
           ) : (
             <div>
               {/* Contextual recommendation blurb */}
@@ -1496,7 +1247,7 @@ export default function AccountDetail() {
                     key={id}
                     index={stepNumber(id)}
                     label="Unsubscribe"
-                    description={`${unsubTarget(entry)} · ${methodDescription(entry.method, entry.url)}`}
+                    description={`${unsubTarget(entry)} · ${methodDescription(entry)}`}
                     done={doneIds.has(id)}
                     spinning={activeItemId === id && actionLoading}
                     anyLoading={actionLoading}
@@ -1519,7 +1270,7 @@ export default function AccountDetail() {
                       <ActionTaskRow
                         key={id}
                         label={unsubTarget(entry)}
-                        description={methodDescription(entry.method, entry.url)}
+                        description={methodDescription(entry)}
                         done={doneIds.has(id)}
                         spinning={activeItemId === id && actionLoading}
                         anyLoading={actionLoading}
@@ -2077,146 +1828,21 @@ export default function AccountDetail() {
         </ActionModal>
       )}
 
-      {/* Unsubscribe confirm modal */}
       {pendingUnsub && (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          confirmLabel="Unsubscribe"
-          confirmVariant="primary"
-          onConfirm={handleUnsubscribeConfirm}
-          onCancel={() => {
-            if (!actionLoading) { setPendingUnsub(null); setActiveItemId(null); }
-          }}
-          loading={actionLoading}
-        >
-          <p>{unsubDescription(pendingUnsub, displayName)}</p>
-        </ActionModal>
-      )}
-
-      {/* rfc8058 result — success */}
-      {unsubResult?.kind === "success" && (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          confirmLabel="Done"
-          confirmVariant="primary"
-          onConfirm={handleUnsubResultDone}
-          onCancel={() => {
-            if (!actionLoading) {
-              if (!unsubResult.errorMessage) {
-                setDoneIds((prev) => new Set(prev).add(`unsub-${unsubResult.entry.url}`));
-              }
-              setUnsubResult(null);
-              setActiveItemId(null);
+        <UnsubscribeModal
+          vendorId={vendor.id}
+          name={displayName}
+          entry={pendingUnsub}
+          alternatives={unsubFallbacks(pendingUnsub)}
+          onClose={completed => {
+            setPendingUnsub(null);
+            setActiveItemId(null);
+            if (completed) {
+              setDoneIds(prev => new Set(prev).add(`unsub-${pendingUnsub.url}`));
+              void refreshDetail();
             }
           }}
-          loading={actionLoading}
-        >
-          <p>
-            Successfully unsubscribed from <strong>{displayName}</strong>.
-          </p>
-          {unsubResult.errorMessage && (
-            <p className="text-error text-sm">{unsubResult.errorMessage}</p>
-          )}
-          <label className="flex items-center gap-2 cursor-pointer mt-1">
-            <input
-              type="checkbox"
-              className="checkbox checkbox-sm"
-              checked={unsubResult.trashAlso}
-              onChange={(e) =>
-                setUnsubResult((prev) =>
-                  prev ? { ...prev, trashAlso: e.target.checked } : prev,
-                )
-              }
-            />
-            <span>Also move all emails to trash</span>
-          </label>
-        </ActionModal>
-      )}
-
-      {/* rfc8058 result — failure */}
-      {unsubResult?.kind === "failure" && (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          secondaryLabel="Mark as spam"
-          secondaryVariant="neutral"
-          onSecondary={handleUnsubResultSpam}
-          onCancel={() => {
-            if (!actionLoading) { setUnsubResult(null); setActiveItemId(null); }
-          }}
-          loading={actionLoading}
-        >
-          <p>
-            Couldn't automatically unsubscribe from{" "}
-            <strong>{displayName}</strong>.
-          </p>
-          {unsubResult.errorMessage && (
-            <p className="text-xs text-base-content/50 break-all">{unsubResult.errorMessage}</p>
-          )}
-          {unsubResult.fallbackMethods.length > 0 && (
-            <div className="space-y-2 mt-1">
-              <p className="text-base-content/60">Try another method:</p>
-              {unsubResult.fallbackMethods.map((entry) => (
-                <div
-                  key={entry.method}
-                  className="flex items-center justify-between gap-4"
-                >
-                  <span className="text-base-content/80">
-                    {unsubDescription(entry, displayName)}
-                  </span>
-                  <button
-                    className="btn btn-primary btn-sm shrink-0"
-                    disabled={actionLoading}
-                    onClick={() => handleUnsubResultFallback(entry)}
-                  >
-                    Try
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </ActionModal>
-      )}
-
-      {/* External link confirmation */}
-      {unsubCheck && (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          secondaryLabel="No, mark as spam"
-          secondaryVariant="neutral"
-          confirmLabel="Yes, mark done"
-          confirmVariant="primary"
-          onSecondary={handleUnsubCheckSpam}
-          onConfirm={handleUnsubCheckDone}
-          onCancel={() => {
-            if (!actionLoading) { setUnsubCheck(null); setActiveItemId(null); }
-          }}
-          loading={actionLoading}
-        >
-          <p>
-            Did you successfully unsubscribe from <strong>{displayName}</strong>
-            ?
-          </p>
-          {unsubCheck.errorMessage && (
-            <p className="text-error text-sm">{unsubCheck.errorMessage}</p>
-          )}
-          <label className="flex items-center gap-2 cursor-pointer mt-1">
-            <input
-              type="checkbox"
-              className="checkbox checkbox-sm"
-              checked={unsubCheck.trashAlso}
-              onChange={(e) =>
-                setUnsubCheck((prev) =>
-                  prev ? { ...prev, trashAlso: e.target.checked } : prev,
-                )
-              }
-            />
-            <span>Also move all emails to trash when marking unsubscribe done</span>
-          </label>
-        </ActionModal>
+        />
       )}
       {openMessageId && (
         <PlainTextMessageModal messageId={openMessageId} onClose={() => setOpenMessageId(null)} />

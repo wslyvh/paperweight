@@ -2,7 +2,6 @@ import { handle } from "./access";
 import { IPC } from "@shared/ipc";
 import { isIntInRange } from "@shared/validation";
 import {
-  confirmPiiFinding,
   getPiiOverview,
   getPiiValueCompanies,
   getVendorPiiSummary,
@@ -10,7 +9,7 @@ import {
   revealVendorPiiValues,
   suppressPiiFinding,
 } from "../services/pii";
-import { markProfileAnalysisStale } from "../sync-manager";
+import { confirmPiiFinding } from "../services/profileChanges";
 
 const isRef = (v: unknown): v is number => isIntInRange(v, 1, Number.MAX_SAFE_INTEGER);
 
@@ -45,7 +44,7 @@ export function registerPiiHandlers(): void {
   // leak back what the renderer was never given.
   handle(IPC.confirmPiiFinding, (_event, ref: unknown) => {
     if (!isRef(ref)) throw new Error("Invalid finding reference");
-    if (confirmPiiFinding(ref)) markProfileAnalysisStale();
+    confirmPiiFinding(ref);
   });
 
   handle(IPC.suppressPiiFinding, (_event, ref: unknown) => {

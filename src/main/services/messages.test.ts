@@ -5,6 +5,7 @@ vi.mock("../utils/log", () => ({
 vi.mock("../credentials", () => ({ emailToFileKey: vi.fn() }));
 
 import { getDb, initDb } from "../db";
+import { queryVendors, updateVendorFlags } from "./vendors";
 import {
   getAllUnsubscribeMethodsForVendor,
   getMessageDetail,
@@ -333,6 +334,23 @@ describe("parseHeaderPairs — dual-shape tolerance", () => {
 });
 
 describe("unsubscribe targets", () => {
+  it("keeps mail from a legacy shared domain readable without offering or recording an unsubscribe", () => {
+    const vendorId = insertVendor("co.id");
+    for (const name of ["alpha", "beta"]) {
+      insertMessageVendor(fullMessage(name, {
+        senderEmail: `mail@${name}.co.id`,
+        analysis: analysis({ type: "promotion", unsubscribe: { method: "rfc8058", target: `https://${name}.co.id/unsubscribe` } }),
+      }), vendorId);
+    }
+    updateVendorFlags(vendorId);
+    expect(queryVendors({ filter: "lists", page: 1, limit: 25 }).vendors)
+      .toMatchObject([{ root_domain: "co.id", has_rfc8058: false, has_mailto_unsub: false }]);
+    expect(getAllUnsubscribeMethodsForVendor(vendorId)).toEqual([]);
+    markListUnsubscribed(vendorId, "https://alpha.co.id/unsubscribe");
+    expect(getMessageById("alpha")?.status).toBeNull();
+    expect(getMessageById("beta")?.status).toBeNull();
+  });
+
   it("keeps distinct mailing-list URLs and only completes the selected list", () => {
     const vendorId = insertVendor("lists.example.test");
     const older = Date.now() - 86_400_000;

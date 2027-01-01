@@ -262,8 +262,21 @@ describe("account authentication", () => {
 });
 
 describe("bulk account actions", () => {
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE vendors(id INTEGER PRIMARY KEY, root_domain TEXT);
+    INSERT INTO vendors VALUES (7, 'alpha.co.id'), (8, 'co.id')`);
+  afterAll(() => db.close());
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getDb).mockReturnValue(db);
+  });
+
+  it("blocks trash and spam on a shared domain before contacting the provider", async () => {
+    vi.mocked(getMessageIdsByVendor).mockReturnValue(["alpha", "beta"]);
+    await expect(trashVendorMessages(8)).resolves.toMatchObject({ success: false });
+    await expect(spamVendorMessages(8)).resolves.toMatchObject({ success: false });
+    expect(mockGetProvider).not.toHaveBeenCalled();
+    expect(deleteVendorMessages).not.toHaveBeenCalled();
   });
 
   it("keeps an action open until provider and local writes complete", async () => {

@@ -1,5 +1,5 @@
 import { requirePro } from "./settings";
-import type { UnsubscribeEntry } from "@shared/types";
+import { selectUnsubscribe, unsubscribeMethod, type UnsubscribeChoice, type UnsubscribeResult } from "@shared/unsubscribe";
 import { PAPERWEIGHT_UNSUB_BODY, parseMailto } from "@shared/utils";
 import { actionLog } from "../utils/log";
 import { sendEmail } from "./email";
@@ -7,28 +7,6 @@ import {
   getAllUnsubscribeMethodsForVendor,
   markListUnsubscribed,
 } from "./messages";
-
-export interface UnsubscribeResult {
-  status: "unsubscribed" | "manual_required" | "not_available" | "failed";
-  method?: "one_click" | "email" | "browser";
-  url?: string;
-  remainingTargets?: number;
-  error?: string;
-}
-
-const METHOD_PRIORITY = ["rfc8058", "list-unsubscribe", "footer"] as const;
-
-function pickBestMethod(methods: UnsubscribeEntry[]): UnsubscribeEntry | undefined {
-  for (const method of METHOD_PRIORITY) {
-    const entry = methods.find((candidate) => candidate.method === method);
-    if (entry) return entry;
-  }
-  return undefined;
-}
-
-function countRemainingTargets(vendorId: number): number {
-  return getAllUnsubscribeMethodsForVendor(vendorId).length;
-}
 
 function httpUnsubscribeUrl(url: string): string | undefined {
   const trimmed = url.replace(/^<|>$/g, "").trim();
@@ -42,10 +20,9 @@ function httpUnsubscribeUrl(url: string): string | undefined {
   }
 }
 
-export async function executeRfc8058Unsubscribe(
+async function executeRfc8058Unsubscribe(
   url: string,
 ): Promise<{ success: boolean; error?: string }> {
-  await requirePro();
   if (!url.startsWith("https://")) {
     return { success: false, error: "One-click unsubscribe requires HTTPS." };
   }
@@ -66,50 +43,42 @@ export async function executeRfc8058Unsubscribe(
   }
 }
 
-export async function unsubscribeVendor(vendorId: number): Promise<UnsubscribeResult> {
+export function automaticTarget(vendorId: number) {
+  return selectUnsubscribe(getAllUnsubscribeMethodsForVendor(vendorId), "automatic");
+}
+
+export async function unsubscribeVendor(
+  vendorId: number,
+  choice?: UnsubscribeChoice,
+): Promise<UnsubscribeResult> {
   await requirePro();
-  const entry = pickBestMethod(getAllUnsubscribeMethodsForVendor(vendorId));
-  if (!entry) return { status: "not_available", remainingTargets: 0 };
+  const methods = getAllUnsubscribeMethodsForVendor(vendorId);
+  const entry = selectUnsubscribe(methods, choice);
+  if (!entry) return { status: "not_available", remainingTargets: methods.length };
 
-  if (entry.method === "rfc8058") {
-    const result = await executeRfc8058Unsubscribe(entry.url);
-    if (!result.success) {
-      return { status: "failed", method: "one_click", error: result.error };
-    }
-    markListUnsubscribed(vendorId, entry.url);
-    return {
-      status: "unsubscribed",
-      method: "one_click",
-      url: entry.url,
-      remainingTargets: countRemainingTargets(vendorId),
-    };
-  }
-
-  if (!entry.url.toLowerCase().startsWith("mailto:")) {
+  const method = unsubscribeMethod(entry);
+  if (method === "browser") {
     const url = httpUnsubscribeUrl(entry.url);
-    if (!url) return { status: "not_available", remainingTargets: countRemainingTargets(vendorId) };
-    return {
-      status: "manual_required",
-      method: "browser",
-      url,
-      remainingTargets: countRemainingTargets(vendorId),
-    };
+    if (!url) return { status: "not_available", remainingTargets: methods.length };
+    return { status: "manual_required", method, url, remainingTargets: methods.length };
   }
 
-  const { to, subject, body } = parseMailto(entry.url);
-  if (!to.includes("@")) {
-    return { status: "failed", method: "email", error: "Invalid unsubscribe email address." };
-  }
+  const result = method === "one_click"
+    ? await executeRfc8058Unsubscribe(entry.url)
+    : await unsubscribeByEmail(entry.url);
+  if (!result.success) return { status: "failed", method, error: result.error };
 
-  const sent = await sendEmail(to, subject, body || PAPERWEIGHT_UNSUB_BODY);
-  if (!sent.success) {
-    return { status: "failed", method: "email", error: sent.error };
-  }
   markListUnsubscribed(vendorId, entry.url);
   return {
     status: "unsubscribed",
-    method: "email",
+    method,
     url: entry.url,
-    remainingTargets: countRemainingTargets(vendorId),
+    remainingTargets: getAllUnsubscribeMethodsForVendor(vendorId).length,
   };
+}
+
+async function unsubscribeByEmail(url: string) {
+  const { to, subject, body } = parseMailto(url);
+  if (!to.includes("@")) return { success: false, error: "Invalid unsubscribe email address." };
+  return sendEmail(to, subject, body || PAPERWEIGHT_UNSUB_BODY);
 }

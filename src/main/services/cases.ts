@@ -437,7 +437,7 @@ export function getUnseenCaseReplyCount(): number {
 }
 
 
-export function closeGdprCase(id: number): void {
+export function closeGdprCase(id: number, outcome: "resolved" | "dismissed" = "resolved"): void {
   const d = getDb();
   const close = d.transaction(() => {
     const row = d.prepare("SELECT vendor_id, closed_at FROM gdpr_cases WHERE id = ?").get(id) as
@@ -449,7 +449,7 @@ export function closeGdprCase(id: number): void {
     if (row.closed_at) return;
     d.prepare("UPDATE gdpr_cases SET outcome = ?, closed_at = ? WHERE id = ?").run(
       d.prepare("SELECT 1 FROM action_log WHERE case_id = ? AND action_type = 'delivery_failed'").get(id)
-        ? "delivery_failed" : "resolved",
+        ? "delivery_failed" : outcome,
       Date.now(),
       id,
     );

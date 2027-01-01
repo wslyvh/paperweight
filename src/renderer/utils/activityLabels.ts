@@ -56,6 +56,7 @@ export const CASE_CLOSED_BADGE = "badge-soft";
 export const CASE_OUTCOME_LABELS: Record<GdprCaseOutcome, string> = {
   delivery_failed: "Delivery failed",
   resolved: "Resolved",
+  dismissed: "Dismissed",
   escalated: "Escalated",
 };
 

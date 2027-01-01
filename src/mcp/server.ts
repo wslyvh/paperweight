@@ -4,6 +4,8 @@ import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/s
 import { bindApprovalServer } from "./elicitation";
 import { hasWriteAccess, initializePaperweight } from "./runtime";
 import { registerActivityTools } from "./tools/activity";
+import { registerBulkMail } from "./tools/bulkMail";
+import { registerBulkRequests } from "./tools/bulkRequests";
 import { registerCaseTools } from "./tools/cases";
 import { registerCompanyTools } from "./tools/companies";
 import { registerMailboxTools } from "./tools/mailboxes";
@@ -23,6 +25,10 @@ function createServer(includeWrites: boolean): McpServer {
   registerMailboxTools(server);
   registerCompanyTools(server, includeWrites);
   registerCaseTools(server, includeWrites);
+  if (includeWrites) {
+    registerBulkRequests(server);
+    registerBulkMail(server);
+  }
   registerPersonalDataTools(server, includeWrites);
   registerActivityTools(server);
   return server;

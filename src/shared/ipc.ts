@@ -1,3 +1,4 @@
+import type { UnsubscribeResult } from "./unsubscribe";
 import type { StorageState } from "./secureStorage";
 import type {
   AccountAuthIntent,
@@ -86,9 +87,11 @@ export const IPC = {
   readLogFile: "read-log-file",
   getVendorDetail: "get-vendor-detail",
   getAllUnsubscribeMethods: "get-all-unsubscribe-methods",
-  executeRfc8058: "execute-rfc8058",
+  unsubscribeVendor: "unsubscribe-vendor",
   trashVendorMessages: "trash-vendor-messages",
   reportSpamVendor: "report-spam-vendor",
+  prepareBulkUnsubscribe: "prepare-bulk-unsubscribe",
+  runBulkMail: "run-bulk-mail",
   getImpactStats: "get-impact-stats",
   getActivityLog: "get-activity-log",
   listAccounts: "list-accounts",
@@ -184,9 +187,14 @@ export interface ElectronAPI {
   readLogFile: () => Promise<string>;
   getVendorDetail: (groupKey: string) => Promise<VendorDetail>;
   getAllUnsubscribeMethods: (vendorId: number) => Promise<UnsubscribeEntry[]>;
-  executeRfc8058: (url: string) => Promise<{ success: boolean; error?: string }>;
+  unsubscribeVendor: (vendorId: number, entry: UnsubscribeEntry) => Promise<UnsubscribeResult>;
   trashVendorMessages: (vendorId: number, types?: MessageType[]) => Promise<{ success: boolean; error?: string }>;
   reportSpamVendor: (vendorId: number) => Promise<{ success: boolean; error?: string }>;
+  prepareBulkUnsubscribe: (ids: number[], mailbox: string) => Promise<(UnsubscribeEntry | undefined)[]>;
+  runBulkMail: (
+    ids: number[], action: "unsubscribe" | "spam" | "trash", trashAlso: boolean,
+    mailbox: string, targets: (UnsubscribeEntry | undefined)[] | undefined, onProgress: (current: number) => void,
+  ) => Promise<{ id: number; status: string }[]>;
   getImpactStats: () => Promise<ImpactStats>;
   getActivityLog: (limit: number, offset: number) => Promise<{ entries: ActivityEntry[]; total: number }>;
   listAccounts: () => AccountSummary[];
@@ -205,7 +213,7 @@ export interface ElectronAPI {
     inReplyTo?: string,
   ) => Promise<{ success: boolean; error?: string; messageId?: string }>;
   requestDefaults: (vendorId: number, companyKey: string, type: GdprRequestType) => Promise<RequestDefaults>;
-  sendPrivacyRequest: (request: PrivacyRequest, recovery?: { messageId?: string }) => Promise<PrivacyRequestResult>;
+  sendPrivacyRequest: (request: PrivacyRequest, recovery?: { messageId?: string; recoveryId?: string }) => Promise<PrivacyRequestResult>;
   sendCaseMessage: (
     caseId: number,
     action: "reminder" | "followup",
@@ -215,7 +223,7 @@ export interface ElectronAPI {
   createGdprCase: (input: CreateGdprCaseInput) => Promise<GdprCase>;
   getGdprCase: (id: number) => Promise<GdprCaseDetail | undefined>;
   queryGdprCases: (filter?: { status?: GdprCaseStatus; vendorId?: number }) => Promise<GdprCaseSummary[]>;
-  closeGdprCase: (id: number) => Promise<void>;
+  closeGdprCase: (id: number, outcome?: "resolved" | "dismissed") => Promise<void>;
   reopenGdprCase: (id: number) => Promise<void>;
   escalateGdprCase: (id: number) => Promise<void>;
   getGdprCaseReplies: (caseId: number) => Promise<GdprCaseReplies>;

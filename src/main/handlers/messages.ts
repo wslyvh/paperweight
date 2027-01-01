@@ -1,5 +1,6 @@
 import { handle } from "./access";
 import { IPC } from "@shared/ipc";
+import { isUnsubscribeEntry } from "@shared/unsubscribe";
 import { isEmailOrDomain, isIntInRange, isString } from "@shared/validation";
 import {
   getAllUnsubscribeMethodsForVendor,
@@ -8,7 +9,7 @@ import {
   markListUnsubscribed,
 } from "../services/messages";
 import { addWhitelistEntry, removeWhitelistEntry, getWhitelistEntries } from "../services/settings";
-import { executeRfc8058Unsubscribe } from "../services/unsubscribe";
+import { unsubscribeVendor } from "../services/unsubscribe";
 import { actionLog } from "../utils/log";
 
 export function registerMessageHandlers(): void {
@@ -17,11 +18,10 @@ export function registerMessageHandlers(): void {
     return getAllUnsubscribeMethodsForVendor(vendorId);
   });
 
-  handle(IPC.executeRfc8058, async (_event, url: unknown) => {
-    if (!isString(url) || !url.startsWith("https://")) {
-      throw new Error("Invalid URL: must be https");
-    }
-    return executeRfc8058Unsubscribe(url);
+  handle(IPC.unsubscribeVendor, (_event, vendorId: unknown, entry: unknown) => {
+    if (!isIntInRange(vendorId, 1, Number.MAX_SAFE_INTEGER)) throw new Error("Invalid vendor id");
+    if (!isUnsubscribeEntry(entry)) throw new Error("Invalid unsubscribe entry");
+    return unsubscribeVendor(vendorId, entry);
   });
 
   handle(IPC.markListUnsubscribed, (_event, vendorId: unknown, url: unknown) => {

@@ -1,3 +1,4 @@
+import { companyKey } from "../../shared/companyKey";
 import { VENDOR_SORT_OPTIONS, vendorSort } from "../utils/vendorSort";
 import BulkActionBar from "../components/BulkActionBar";
 import { useActionAccess } from "../context/LicenseContext";
@@ -469,7 +470,7 @@ export default function Accounts() {
             {vendors.map((vendor) => {
               const displayName = vendor.name || vendor.root_domain || "Unknown";
               const computedRisk = vendor.risk_level ?? "unknown";
-              const groupKey = vendor.root_domain ?? vendor.company_slug ?? String(vendor.id);
+              const groupKey = companyKey(vendor);
               const activitySignal = getActivitySignal(vendor.last_seen);
               const activityBadgeInfo = ACTIVITY_BADGE[activitySignal] ?? null;
 
@@ -481,7 +482,7 @@ export default function Accounts() {
                   <div
                     className="p-4 cursor-pointer hover:bg-base-300 transition-colors rounded-2xl group"
                     onClick={() => {
-                      const allGroupKeys = vendors.map(v => v.root_domain ?? v.company_slug ?? String(v.id));
+                      const allGroupKeys = vendors.map(v => companyKey(v));
                       const currentIndex = allGroupKeys.indexOf(groupKey);
                       navigate(`/accounts/${encodeURIComponent(groupKey)}`, {
                         state: {

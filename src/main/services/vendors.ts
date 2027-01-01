@@ -1,3 +1,4 @@
+import { validAddress } from "@shared/gdpr/contact";
 import { getDb } from "../db";
 import { getBreachLookup, ON_BREACH_LIST_SQL, type BreachRow } from "./breaches";
 import { caseActivityFilter, mapCaseActivityFields } from "./cases";
@@ -14,7 +15,8 @@ import {
 } from "./pii";
 import { RISK_CATEGORIES } from "@shared/vendor-risk";
 import { PERSONAL_DOMAINS } from "@paperweight/analysis/contracts";
-import { getRootDomain } from "@shared/utils";
+import { isVendorDomain } from "@shared/vendorDomain";
+export { getVendorDomain } from "@shared/vendorDomain";
 import type {
   Breach,
   BreachInfo,
@@ -32,6 +34,7 @@ import { DEFAULT_CATEGORY, DEFAULT_RISK } from "@shared/types";
 import { dbLog } from "../utils/log";
 
 function toVendor(raw: Record<string, unknown>): Vendor {
+  const canUnsubscribe = typeof raw.root_domain === "string" && isVendorDomain(raw.root_domain);
   const accountEmail =
     typeof raw.account_email === "string" && raw.account_email.trim()
       ? raw.account_email.trim()
@@ -50,8 +53,8 @@ function toVendor(raw: Record<string, unknown>): Vendor {
     >),
     has_marketing: !!raw.has_marketing,
     has_account: !!raw.has_account,
-    has_rfc8058: !!raw.has_rfc8058,
-    has_mailto_unsub: !!raw.has_mailto_unsub,
+    has_rfc8058: canUnsubscribe && !!raw.has_rfc8058,
+    has_mailto_unsub: canUnsubscribe && !!raw.has_mailto_unsub,
     has_orders: !!raw.has_orders,
     hasNotablePii: !!raw.has_notable_pii,
     risk_level: ((raw.computed_risk ?? raw.risk_level) as RiskLevel | undefined),
@@ -128,6 +131,7 @@ type DirectoryEntry = Pick<Company, "slug" | "name">;
 const directories = new WeakMap<object, Map<string, DirectoryEntry | null>>();
 
 function findCompanyByDomain(domain: string): DirectoryEntry | undefined {
+  if (!isVendorDomain(domain)) return;
   const d = getDb();
   let directory = directories.get(d);
   if (!directory) {
@@ -151,65 +155,6 @@ function inferVendorName(rootDomain: string): string {
   const part = rootDomain.split(".")[0];
   if (!part) return rootDomain;
   return part.charAt(0).toUpperCase() + part.slice(1);
-}
-
-// Multi-tenant platforms where each subdomain is a distinct publisher or company.
-// For these we use the full sender subdomain as the vendor key rather than stripping to root.
-// Kept small and evidence-based — add entries when users report mis-grouped vendors.
-const PLATFORM_DOMAINS = new Set([
-  // Newsletter platforms — username@platform.com, username = publication
-  "substack.com",
-  "beehiiv.com",
-  "buttondown.email",
-  // Support platforms — support@company.platform.com, subdomain = company
-  "zendesk.com",
-  "intercom-mail.com",
-  "freshdesk.com",
-  // Catch-all for rare ghost.io sending domain appearances
-  "ghost.io",
-  // Luma event platform — each org/event gets a dedicated address on a shared subdomain,
-  // username is the differentiator (nftplayground@calendar.luma-mail.com → nftplayground.calendar.luma-mail.com).
-  // noreply@luma-mail.com (generic platform sender) stays as luma-mail.com.
-  "calendar.luma-mail.com",
-  "user.luma-mail.com",
-]);
-
-// Derive the vendor grouping key from a sender email address.
-// For normal senders: strip to root domain (e.g. mail.example.com → example.com).
-// For platform domains with a subdomain in the email (e.g. support@netlify.zendesk.com):
-//   use the full subdomain as the key (netlify.zendesk.com).
-// For platform domains where everyone sends from the root (e.g. weekinethereum@substack.com):
-//   synthesise a key from the username (weekinethereum.substack.com).
-export function getVendorDomain(senderEmail: string): string {
-  const atIdx = senderEmail.indexOf("@");
-  const domain = atIdx !== -1 ? senderEmail.slice(atIdx + 1).toLowerCase() : senderEmail.toLowerCase();
-  const root = getRootDomain(domain);
-
-  // Third case: the email domain itself is a platform subdomain where the username
-  // differentiates senders (e.g. nftplayground@calendar.luma-mail.com).
-  // Distinct from Zendesk-style where the subdomain IS the company key.
-  if (PLATFORM_DOMAINS.has(domain) && domain !== root) {
-    if (atIdx !== -1) {
-      const username = senderEmail.slice(0, atIdx).toLowerCase();
-      return `${username}.${domain}`;
-    }
-    return domain;
-  }
-
-  if (!PLATFORM_DOMAINS.has(root)) return root;
-
-  if (domain !== root) {
-    // Subdomain already in the email domain (Zendesk, Intercom, Freshdesk style)
-    return domain;
-  }
-
-  // Root domain only — differentiate by username (Substack, Beehiiv style)
-  if (atIdx !== -1) {
-    const username = senderEmail.slice(0, atIdx).toLowerCase();
-    return `${username}.${root}`;
-  }
-
-  return root;
 }
 
 export function findOrCreateVendor(rootDomain: string): number {
@@ -696,7 +641,8 @@ export function updateVendor(
   if ("account_email" in updates) {
     sets.push("account_email = ?");
     const email = updates.account_email?.trim();
-    params.push(email || null);
+    if (!email || !validAddress(email)) throw new Error("Invalid account email");
+    params.push(email);
   }
   if (sets.length === 0) return;
   sets.push("updated_at = strftime('%s', 'now')");
@@ -706,6 +652,8 @@ export function updateVendor(
 
 export function getCompanyRelationship(vendorId: number): CompanyRelationship {
   const db = getDb();
+  const domain = db.prepare("SELECT root_domain FROM vendors WHERE id = ?").pluck().get(vendorId) as string | undefined;
+  if (!isVendorDomain(domain)) return { references: [] };
   // References identify a specific account. Keep each alias separate.
   type Reference = CompanyRelationship["references"][number];
   const rows = db.prepare(
@@ -745,12 +693,17 @@ export function getRequestContact(groupKey: string) {
           SELECT 1 FROM messages m WHERE m.vendor_id = vendors.id AND m.type = 'purchase' LIMIT 1
         ), 0) AS has_orders,
         ${COMPUTED_RISK_CASE} AS computed_risk
-       FROM vendors WHERE company_slug = ? OR root_domain = ? ORDER BY root_domain = ? DESC`
+       FROM vendors WHERE root_domain = ?`
     )
-    .get(groupKey, groupKey, groupKey) as Record<string, unknown> | undefined;
+    .get(groupKey) as Record<string, unknown> | undefined;
 
   if (!raw) throw new Error("Vendor not found");
   const vendor = toVendor(raw);
+  // Keep the historical account and its cases readable, but don't mix tenants' contacts.
+  if (!isVendorDomain(vendor.root_domain)) {
+    return { vendor: { ...vendor, account_email: undefined, company_slug: undefined },
+      senders: [], receivedAddresses: [], company: undefined };
+  }
 
   const senders = d
     .prepare(

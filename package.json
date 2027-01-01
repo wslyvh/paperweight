@@ -133,6 +133,7 @@
     "imapflow": "2.12.1",
     "mailparser": "3.14.5",
     "nodemailer": "10.6.0",
+    "tldts": "7.6.10",
     "zod": "4.6.7"
   },
   "devDependencies": {
