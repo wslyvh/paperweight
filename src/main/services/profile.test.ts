@@ -32,8 +32,12 @@ import {
   resetGlobalDb,
 } from "../globalDb";
 import { emailToFileKey } from "../credentials";
-import { getUserProfile, saveUserProfile, updateUserProfile } from "./profile";
+import { markProfileAnalysisStale } from "../sync-manager";
+import { getUserProfile } from "./profile";
+import { saveUserProfile, updateUserProfile } from "./profileChanges";
 import { seedProfileEmailsFromAccounts } from "./profileSeed";
+
+vi.mock("../sync-manager", () => ({ markProfileAnalysisStale: vi.fn() }));
 
 function emptyProfile(overrides?: Partial<UserProfile>): UserProfile {
   return {
@@ -49,6 +53,7 @@ function emptyProfile(overrides?: Partial<UserProfile>): UserProfile {
 
 describe("profile service", () => {
   beforeEach(() => {
+    vi.mocked(markProfileAnalysisStale).mockClear();
     resetGlobalDb();
     userDataDir = mkdtempSync(join(tmpdir(), "paperweight-profile-"));
     configureGlobalDbPath(join(userDataDir, "global.db"));
@@ -474,10 +479,14 @@ describe("profile service", () => {
 
     expect(saveUserProfile(withoutBirthDate)).toBe(false);
     expect(saveUserProfile(firstBirthDate)).toBe(true);
+    expect(markProfileAnalysisStale).toHaveBeenCalledTimes(1);
     expect(saveUserProfile(firstBirthDate)).toBe(false);
+    expect(markProfileAnalysisStale).toHaveBeenCalledTimes(1);
     expect(saveUserProfile(changedBirthDate)).toBe(true);
-    expect(saveUserProfile(withoutBirthDate)).toBe(true);
-    expect(saveUserProfile(withoutBirthDate)).toBe(false);
+    expect(updateUserProfile({ operation: "clear_birth_date" })).toBe(true);
+    expect(markProfileAnalysisStale).toHaveBeenCalledTimes(3);
+    expect(updateUserProfile({ operation: "clear_birth_date" })).toBe(false);
+    expect(markProfileAnalysisStale).toHaveBeenCalledTimes(3);
   });
 
   it("applies focused profile additions and removals without replacing other values", () => {

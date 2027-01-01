@@ -1,17 +1,11 @@
+import { prepareBatch, runBatch, type BatchRow } from "@shared/gdpr/batch";
 import { useEffect, useState } from "react";
-import type { GdprRequestType, PrivacyRequest, Vendor } from "@shared/types";
-import { ancientAccountWarning, validAddress } from "@shared/gdpr/contact";
+import type { GdprRequestType, Vendor } from "@shared/types";
+import { ancientAccountWarning } from "@shared/gdpr/contact";
 import { buildRequestEmail } from "@shared/gdpr/templates";
 import { requireSameMailbox, viewedMailboxEmail } from "../hooks/useAccounts";
 import { canAccountSend } from "../utils/account";
 import ActionModal from "./ActionModal";
-
-interface Row {
-  vendor: Vendor;
-  request?: PrivacyRequest;
-  status?: string;
-  recovery?: { messageId?: string };
-}
 
 interface Props {
   vendors: Vendor[];
@@ -21,7 +15,7 @@ interface Props {
 
 export default function BulkRequests({ vendors, type, onClose }: Props) {
   const [origin] = useState(viewedMailboxEmail);
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<BatchRow[]>([]);
   const [progress, setProgress] = useState("Preparing requests…");
   const [sent, setSent] = useState<number>();
   const done = sent !== undefined;
@@ -37,28 +31,10 @@ export default function BulkRequests({ vendors, type, onClose }: Props) {
         setError("Connect a sending account in Settings first.");
         return;
       }
-      const seen = new Set<string>();
-      const prepared: Row[] = [];
-      for (const vendor of vendors) {
-        if (cancelled) return;
+      const prepared = await prepareBatch(vendors, type, window.api.requestDefaults, () => {
+        if (cancelled) throw new Error("Cancelled");
         requireSameMailbox(origin);
-        const key = vendor.root_domain ?? vendor.company_slug ?? String(vendor.id);
-        const row: Row = { vendor };
-        prepared.push(row);
-        try {
-          const { request, active } = await window.api.requestDefaults(vendor.id, key, type);
-          row.request = request;
-          const { requester, recipient } = request;
-          const pair = `${recipient}:${requester}`.toLowerCase();
-          if (active) row.status = "Request already open";
-          else if (!recipient) row.status = "No usable email. Review manually.";
-          else if (!validAddress(requester)) row.status = "Check account email";
-          else if (seen.has(pair)) row.status = "Duplicate request";
-          else seen.add(pair);
-        } catch {
-          row.status = "Could not prepare request";
-        }
-      }
+      });
       if (!cancelled) setRows(prepared);
     }
     prepare()
@@ -71,44 +47,12 @@ export default function BulkRequests({ vendors, type, onClose }: Props) {
   const aliases = ready.some(row => row.request?.requester.toLowerCase() !== origin?.toLowerCase());
 
   async function run() {
-    let opened = sent ?? 0;
-    const updated = rows.map(row => ({ ...row }));
-    const pending = updated.filter(row => done ? row.recovery : !row.status);
-    let stopped = false;
-    for (const [i, next] of pending.entries()) {
-      if (!next.request) continue;
-      if (stopped) {
-        next.status = "Skipped · mailbox unavailable";
-        continue;
-      }
-      setProgress(done ? "Recording sent requests…" : `Sending ${i + 1} of ${pending.length}…`);
-      try {
-        requireSameMailbox(origin);
-        const result = await window.api.sendPrivacyRequest(next.request, next.recovery);
-        if (result.status === "sent") {
-          opened++;
-          next.status = "Sent · case opened";
-          next.recovery = undefined;
-        } else if (result.status === "sent_case_failed") {
-          next.status = "Sent · case not recorded";
-          next.recovery = { messageId: result.messageId };
-        } else if (result.status === "active_case_exists") {
-          next.status = "Request already open";
-          next.recovery = undefined;
-        } else if (!done) {
-          next.status = "Send failed";
-          stopped = !!result.mailboxUnavailable;
-        }
-      } catch {
-        stopped = viewedMailboxEmail() !== origin;
-        if (!done) next.status = stopped ? "Mailbox changed" : "Check sent mail before retrying";
-      }
-      if (!done && !stopped && i + 1 < pending.length) {
-        await new Promise(resolve => setTimeout(resolve, 300));
-      }
-    }
+    const updated = await runBatch(rows, window.api.sendPrivacyRequest, done,
+      () => requireSameMailbox(origin),
+      (index, total) => setProgress(done ? "Recording sent requests…" : `Sending ${index} of ${total}…`),
+    );
     setRows(updated);
-    setSent(opened);
+    setSent(updated.filter(row => row.caseId !== undefined).length);
     setProgress("");
   }
 

@@ -23,6 +23,7 @@ import {
 import { clearSyncData, getSyncState } from "../services/sync";
 import { getStorageBreakdown, accountDbBytes } from "../services/storage";
 import { sendEmail } from "../services/email";
+import { prepareBulkMail, runBulkMail } from "../services/bulkMail";
 import {
   getSyncStatus,
   startAllSyncs,
@@ -237,6 +238,21 @@ export function registerAccountHandlers(): void {
   });
 
   // --- Email actions ---
+
+  handle(IPC.prepareBulkUnsubscribe, (_event, ids: unknown, mailbox: unknown) => {
+    if (!mailbox || mailbox !== getActiveEmail()) throw new Error("Mailbox changed");
+    const batch = prepareBulkMail(ids, "unsubscribe", false);
+    if (!batch.ids) throw new Error(batch.error);
+    return batch.targets;
+  });
+
+  handle(IPC.runBulkMail, (event, ids: unknown, action: unknown, trashAlso: unknown, mailbox: unknown, targets: unknown) => {
+    return runBulkMail(ids, action, trashAlso, () => {
+      if (!mailbox || mailbox !== getActiveEmail()) throw new Error("Mailbox changed");
+    }, current => {
+      if (!event.sender.isDestroyed()) event.sender.send(IPC.runBulkMail, current);
+    }, targets);
+  });
 
   handle(IPC.trashVendorMessages, (_event, vendorId: unknown, types: unknown) => {
     if (typeof vendorId !== "number") throw new Error("Invalid vendor id");

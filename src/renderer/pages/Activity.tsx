@@ -1,3 +1,4 @@
+import { companyKey } from "../../shared/companyKey";
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router";
 import type { ActivityEntry } from "@shared/types";
@@ -45,7 +46,7 @@ export default function Activity() {
         <>
           <div className="font-mono text-sm divide-y divide-base-300">
             {entries.map((entry) => {
-              const groupKey = entry.vendorSlug ?? entry.vendorDomain ?? String(entry.vendorId);
+              const groupKey = companyKey({ root_domain: entry.vendorDomain });
               const actionClass = ACTION_COLORS[entry.actionType];
               return (
                 <div

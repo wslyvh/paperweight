@@ -111,14 +111,25 @@ const api: ElectronAPI = {
   getAllUnsubscribeMethods: (vendorId) =>
     ipcRenderer.invoke(IPC.getAllUnsubscribeMethods, vendorId),
 
-  executeRfc8058: (url) =>
-    ipcRenderer.invoke(IPC.executeRfc8058, url),
+  unsubscribeVendor: (vendorId, entry) =>
+    ipcRenderer.invoke(IPC.unsubscribeVendor, vendorId, entry),
 
   trashVendorMessages: (vendorId, types) =>
     ipcRenderer.invoke(IPC.trashVendorMessages, vendorId, types),
 
   reportSpamVendor: (vendorId) =>
     ipcRenderer.invoke(IPC.reportSpamVendor, vendorId),
+
+  prepareBulkUnsubscribe: (ids, mailbox) => ipcRenderer.invoke(IPC.prepareBulkUnsubscribe, ids, mailbox),
+  runBulkMail: async (ids, action, trashAlso, mailbox, targets, onProgress) => {
+    const handler = (_event: Electron.IpcRendererEvent, current: number) => onProgress(current);
+    ipcRenderer.on(IPC.runBulkMail, handler);
+    try {
+      return await ipcRenderer.invoke(IPC.runBulkMail, ids, action, trashAlso, mailbox, targets);
+    } finally {
+      ipcRenderer.removeListener(IPC.runBulkMail, handler);
+    }
+  },
 
   getImpactStats: () => ipcRenderer.invoke(IPC.getImpactStats),
 
@@ -175,7 +186,7 @@ const api: ElectronAPI = {
 
   queryGdprCases: (filter) => ipcRenderer.invoke(IPC.queryGdprCases, filter),
 
-  closeGdprCase: (id) => ipcRenderer.invoke(IPC.closeGdprCase, id),
+  closeGdprCase: (id, outcome) => ipcRenderer.invoke(IPC.closeGdprCase, id, outcome),
 
   reopenGdprCase: (id) => ipcRenderer.invoke(IPC.reopenGdprCase, id),
 

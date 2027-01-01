@@ -32,12 +32,12 @@ it("allows inspection and global profile edits without the write lock", () => {
   }
 });
 
-it("keeps the selected database stable while a mailbox action is pending", async () => {
+it.each([IPC.sendEmail, IPC.runBulkMail, IPC.unsubscribeVendor])("keeps the selected database stable while %s is pending", async (channel) => {
   let finish: (() => void) | undefined;
-  handle(IPC.sendEmail, () => new Promise<void>((resolve) => { finish = resolve; }));
+  handle(channel, () => new Promise<void>((resolve) => { finish = resolve; }));
   const switchAccount = vi.fn();
   handle(IPC.switchAccount, switchAccount);
-  const sending = mockHandlers.get(IPC.sendEmail)?.({});
+  const sending = mockHandlers.get(channel)?.({});
   expect(() => mockHandlers.get(IPC.switchAccount)?.({}, "second@example.test")).toThrow("Wait for the current action to finish before continuing.");
   expect(switchAccount).not.toHaveBeenCalled();
   finish?.();

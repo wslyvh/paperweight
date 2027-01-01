@@ -1,8 +1,8 @@
 import { handle } from "./access";
 import { IPC } from "@shared/ipc";
 import type { UserProfile } from "@shared/types";
-import { getUserProfile, saveUserProfile } from "../services/profile";
-import { markProfileAnalysisStale } from "../sync-manager";
+import { getUserProfile } from "../services/profile";
+import { saveUserProfile } from "../services/profileChanges";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -99,6 +99,6 @@ export function registerProfileHandlers(): void {
 
   handle(IPC.saveUserProfile, (_event, profile: unknown) => {
     if (!isProfile(profile)) throw new Error("Invalid user profile");
-    if (saveUserProfile(profile)) markProfileAnalysisStale();
+    saveUserProfile(profile);
   });
 }

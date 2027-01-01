@@ -378,7 +378,8 @@ export interface ActivityEntry {
 export type GdprRequestType = "access" | "deletion";
 // Derived from closed_at, not stored: a case is closed when closed_at is set.
 export type GdprCaseStatus = "active" | "closed";
-export type GdprCaseOutcome = "resolved" | "escalated" | "delivery_failed";
+export const CASE_OUTCOMES = ["resolved", "dismissed", "escalated", "delivery_failed"] as const;
+export type GdprCaseOutcome = typeof CASE_OUTCOMES[number];
 export type GdprCaseAction = "reminder" | "followup" | "escalate";
 
 export interface GdprCase {
@@ -439,6 +440,7 @@ export interface RequestDefaults {
 }
 
 export interface PrivacyRequestResult {
+  recoveryId?: string;
   mailboxUnavailable?: boolean;
   status:
     | "sent"
@@ -454,10 +456,12 @@ export interface PrivacyRequestResult {
 }
 
 export interface CaseMessageResult {
+  recoveryId?: string;
   status:
     | "sent"
     | "failed"
     | "sent_event_failed"
+    | "recipient_mismatch"
     | "not_available"
     | "declined"
     | "cancelled"

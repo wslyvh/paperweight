@@ -8,17 +8,13 @@ import {
 } from "../identifiers";
 import { FINDING_TYPES } from "@paperweight/analysis/contracts";
 import {
-  confirmPiiFinding,
   getPiiOverview,
   getPiiValueCompanies,
   revealPiiValues,
   suppressPiiFinding,
 } from "../../main/services/pii";
-import {
-  getUserProfile,
-  updateUserProfile,
-} from "../../main/services/profile";
-import { markProfileAnalysisStale } from "../../main/sync-manager";
+import { getUserProfile } from "../../main/services/profile";
+import { confirmPiiFinding, updateUserProfile } from "../../main/services/profileChanges";
 import {
   getFindingConfidence,
   queryPiiOverview,
@@ -249,7 +245,7 @@ export function registerPersonalDataTools(server: McpServer, includeWrites: bool
         requireSelectedMailbox(mailbox);
         const findingId = parseMailboxNumberReference(ref);
         if (classification === "mine") {
-          if (confirmPiiFinding(findingId)) markProfileAnalysisStale();
+          confirmPiiFinding(findingId);
         } else {
           suppressPiiFinding(findingId);
         }
@@ -363,7 +359,7 @@ export function registerPersonalDataTools(server: McpServer, includeWrites: bool
       if (!(await hasWriteAccess())) return await writeAccessError();
       try {
         requireSelectedMailbox(input.mailbox);
-        if (updateUserProfile(input)) markProfileAnalysisStale();
+        updateUserProfile(input);
         const response = {
           scope: "global" as const,
           operation: input.operation,

@@ -1,3 +1,4 @@
+import { companyKey } from "../../shared/companyKey";
 import { VENDOR_SORT_OPTIONS, vendorSort } from "../utils/vendorSort";
 import BulkActionBar from "../components/BulkActionBar";
 import { useActionAccess } from "../context/LicenseContext";
@@ -6,11 +7,12 @@ import { useNavigate, useLocation } from "react-router";
 import type { Vendor, VendorQuery, UnsubscribeEntry } from "@shared/types";
 import { MARKETING_ACTION_TYPES } from "@shared/types";
 import { formatRelativeDate } from "@shared/formatting";
-import { parseMailto, PAPERWEIGHT_UNSUB_BODY } from "@shared/utils";
+import { selectUnsubscribe } from "@shared/unsubscribe";
+import UnsubscribeModal from "../components/UnsubscribeModal";
 import { ArrowUpDown, BadgeCheck, BellOff, ChevronLeft, ChevronRight, Flag, SlidersHorizontal, Trash2 } from "lucide-react";
 import ActionModal from "../components/ActionModal";
 import PlainTextMessageModal from "../components/PlainTextMessageModal";
-import { MAILBOX_CHANGED, requireSameMailbox, viewedMailboxEmail } from "../hooks/useAccounts";
+import { viewedMailboxEmail } from "../hooks/useAccounts";
 
 // ---------- types ----------
 
@@ -26,35 +28,22 @@ interface ModalState {
   methods?: UnsubscribeEntry[];
 }
 
-/** After opening an external unsubscribe link, ask the user to confirm. */
-interface UnsubCheckState {
-  vendor: Vendor;
-  url: string;
-  trashAlso: boolean;
-  errorMessage?: string;
-}
-
-/** Result of an automated unsubscribe attempt (rfc8058 POST or mailto SMTP send). */
-interface UnsubResultState {
-  vendor: Vendor;
-  kind: "success" | "failure";
-  /** Other methods to offer as fallback when kind = 'failure' */
-  fallbackMethods: UnsubscribeEntry[];
-  trashAlso: boolean;
-  errorMessage?: string;
-}
-
 type BatchPhase = "confirm" | "progress" | "results";
 type BatchKind = "unsubscribe" | "spam" | "trash";
 
 interface BatchState {
+  mailbox: string;
   phase: BatchPhase;
   kind: BatchKind;
+  ids: number[];
+  targets?: (UnsubscribeEntry | undefined)[];
   trashAlso: boolean;
   current: number;
   total: number;
   succeeded: number[];
   failed: string[];
+  partial: string[];
+  error?: string;
 }
 
 // ---------- filter group ----------
@@ -117,42 +106,6 @@ const SORT_OPTIONS = [
 const ROW_GRID =
   "grid grid-cols-[24px_20px_minmax(0,1fr)_auto_100px] items-center gap-4";
 
-/** Priority order matching architecture.md */
-const METHOD_PRIORITY = ["rfc8058", "list-unsubscribe", "footer"] as const;
-
-function pickBestMethod(
-  methods: UnsubscribeEntry[],
-): UnsubscribeEntry | undefined {
-  for (const p of METHOD_PRIORITY) {
-    const found = methods.find((m) => m.method === p);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-/** Best mailto fallback for batch when rfc8058 isn't available. */
-function pickBestMailto(
-  methods: UnsubscribeEntry[],
-): UnsubscribeEntry | undefined {
-  for (const p of ["list-unsubscribe", "footer"] as const) {
-    const found = methods.find(
-      (m) => m.method === p && m.url.startsWith("mailto:"),
-    );
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function unsubDescription(entry: UnsubscribeEntry, vendorName: string) {
-  if (entry.method === "rfc8058") {
-    return <>Paperweight will automatically send an unsubscribe request to <strong>{vendorName}</strong>.</>;
-  }
-  if (entry.url.startsWith("mailto:")) {
-    return <>Paperweight will send an unsubscribe email from your account to <strong>{vendorName}</strong>.</>;
-  }
-  return <>The unsubscribe page for <strong>{vendorName}</strong> will open in your browser. Complete the process there.</>;
-}
-
 const BATCH_LABELS: Record<
   BatchKind,
   { title: string; progressVerb: string; successVerb: string }
@@ -205,15 +158,9 @@ export default function Mail() {
     Map<number, Array<{ id: string; subject?: string; date: number }>>
   >(new Map());
   const [openMessageId, setOpenMessageId] = useState<string | null>(null);
-  const [methodsCache, setMethodsCache] = useState<
-    Map<number, UnsubscribeEntry[]>
-  >(new Map());
 
   const [modal, setModal] = useState<ModalState | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const [unsubCheck, setUnsubCheck] = useState<UnsubCheckState | null>(null);
-  const [unsubResult, setUnsubResult] = useState<UnsubResultState | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
   const [showSort, setShowSort] = useState(false);
@@ -357,17 +304,6 @@ export default function Mail() {
     }
   };
 
-  /** Fetch methods for vendor, using cache if available */
-  const getOrFetchMethods = async (
-    vendorId: number,
-  ): Promise<UnsubscribeEntry[]> => {
-    const cached = methodsCache.get(vendorId);
-    if (cached) return cached;
-    const methods = await window.api.getAllUnsubscribeMethods(vendorId);
-    setMethodsCache((prev) => new Map(prev).set(vendorId, methods));
-    return methods;
-  };
-
   // ---------- action button handlers (open modals) ----------
 
   const handleWhitelistClick = async (
@@ -376,8 +312,7 @@ export default function Mail() {
   ): Promise<void> => {
     e.stopPropagation();
     if (!allowAction("curate")) return;
-    // Try to get a representative sender email from cached methods
-    const methods = await getOrFetchMethods(vendor.id);
+    const methods = await window.api.getAllUnsubscribeMethods(vendor.id);
     const senderEmail = methods[0]?.senderEmail;
     setModal({
       kind: "whitelist",
@@ -393,7 +328,7 @@ export default function Mail() {
   ): Promise<void> => {
     e.stopPropagation();
     if (!allowAction("execute")) return;
-    const methods = await getOrFetchMethods(vendor.id);
+    const methods = await window.api.getAllUnsubscribeMethods(vendor.id);
     setModal({
       kind: "unsubscribe",
       vendor,
@@ -416,120 +351,59 @@ export default function Mail() {
 
   // ---------- batch actions ----------
 
-  const openBatch = (kind: BatchKind) => {
+  const openBatch = async (kind: BatchKind) => {
     if (!allowAction("execute")) return;
-    setBatch({
-      phase: "confirm",
-      kind,
-      trashAlso: false,
-      current: 0,
-      total: 0,
-      succeeded: [],
-      failed: [],
-    });
+    const mailbox = viewedMailboxEmail();
+    if (!mailbox) return;
+    const ids = eligibleVendors.filter(v => selectedIds.has(v.id)).map(v => v.id);
+    const next: BatchState = {
+      mailbox, ids, kind, phase: "confirm", trashAlso: false,
+      current: 0, total: ids.length, succeeded: [], failed: [], partial: [],
+    };
+    if (kind === "unsubscribe") {
+      try {
+        next.targets = await window.api.prepareBulkUnsubscribe(ids, mailbox);
+      } catch {
+        setBatch({ ...next, phase: "results", error: "Could not prepare the batch. Check the mailbox and try again." });
+        return;
+      }
+    }
+    setBatch(next);
   };
 
   const runBatch = async () => {
-    if (!allowAction("execute")) return;
-    if (!batch || batch.phase !== "confirm") return;
-    const kind = batch.kind;
-    const trashAlso = batch.trashAlso;
-    const batchVendors = vendors.filter((v) => selectedIds.has(v.id));
+    if (!allowAction("execute") || batch?.phase !== "confirm") return;
+    const batchVendors = eligibleVendors.filter(v => selectedIds.has(v.id));
+    const ids = batchVendors.map(v => v.id);
+    if (!ids.length || ids.length !== selectedIds.size || ids.length !== batch.ids.length ||
+        ids.some((id, i) => id !== batch.ids[i])) {
+      setSelectedIds(new Set(ids));
+      setBatch({ ...batch, phase: "results", error: "Selection changed. Review the selected companies and try again." });
+      return;
+    }
+    setBatch({ ...batch, phase: "progress" });
 
-    setBatch((prev) =>
-      prev
-        ? { ...prev, phase: "progress", current: 0, total: batchVendors.length }
-        : prev,
-    );
-
+    const results = await window.api.runBulkMail(
+      batch.ids, batch.kind, batch.trashAlso, batch.mailbox, batch.targets,
+      current => setBatch(prev => prev ? { ...prev, current } : prev),
+    ).catch(() => []);
+    const statuses = new Map(results.map(({ id, status }) => [id, status]));
     const succeeded: number[] = [];
     const failed: string[] = [];
-    const origin = viewedMailboxEmail();
-
-    for (let i = 0; i < batchVendors.length; i++) {
-      setBatch((prev) => (prev ? { ...prev, current: i + 1 } : prev));
-      const vendor = batchVendors[i];
-      const name = vendor.name || vendor.root_domain || "Unknown";
-      try {
-        requireSameMailbox(origin);
-        if (kind === "unsubscribe") {
-          const methods = await getOrFetchMethods(vendor.id);
-          const rfc = methods.find((m) => m.method === "rfc8058");
-          let success = false;
-          let sentEmail = false;
-          let usedUrl: string | undefined;
-          if (rfc) {
-            const result = await window.api.executeRfc8058(rfc.url);
-            success = result.success;
-            usedUrl = rfc.url;
-          } else {
-            const mailtoEntry = pickBestMailto(methods);
-            if (mailtoEntry) {
-              const { to, subject, body } = parseMailto(mailtoEntry.url);
-              const result = await window.api.sendEmail(
-                to,
-                subject,
-                body || PAPERWEIGHT_UNSUB_BODY,
-              );
-              success = result.success;
-              sentEmail = true;
-              usedUrl = mailtoEntry.url;
-            }
-          }
-          if (success && usedUrl) {
-            requireSameMailbox(origin);
-            await window.api.markListUnsubscribed(vendor.id, usedUrl);
-            if (trashAlso) {
-              requireSameMailbox(origin);
-              const result = await window.api.trashVendorMessages(vendor.id, [...MARKETING_ACTION_TYPES]);
-              if (!result.success) {
-                failed.push(name);
-              } else {
-                succeeded.push(vendor.id);
-              }
-            } else {
-              succeeded.push(vendor.id);
-            }
-          } else {
-            failed.push(name);
-          }
-          // Throttle between SMTP sends regardless of success — repeated auth
-          // failures shouldn't hammer the provider. Quotas: Gmail submission
-          // ~100/24h free, ~2000 Workspace; Microsoft 10k/day.
-          // No throttle for rfc8058 POSTs — those are fine back-to-back.
-          if (sentEmail && i < batchVendors.length - 1) {
-            await new Promise((r) => setTimeout(r, 300));
-            requireSameMailbox(origin);
-          }
-        } else if (kind === "spam") {
-          const result = await window.api.reportSpamVendor(vendor.id);
-          if (!result.success) {
-            failed.push(name);
-            continue;
-          }
-          succeeded.push(vendor.id);
-        } else if (kind === "trash") {
-          const result = await window.api.trashVendorMessages(vendor.id, [...MARKETING_ACTION_TYPES]);
-          if (!result.success) {
-            failed.push(name);
-            continue;
-          }
-          succeeded.push(vendor.id);
-        }
-      } catch (err) {
-        failed.push(name);
-        if (err instanceof Error && err.message === MAILBOX_CHANGED) {
-          for (let j = i + 1; j < batchVendors.length; j++) {
-            failed.push(batchVendors[j].name || batchVendors[j].root_domain || "Unknown");
-          }
-          break;
-        }
+    const partial: string[] = [];
+    for (const vendor of batchVendors) {
+      const status = statuses.get(vendor.id);
+      if (status === "completed") {
+        succeeded.push(vendor.id);
+      } else {
+        const name = vendor.name || vendor.root_domain || "Unknown";
+        if (status === "unsubscribed_trash_failed") partial.push(`${name} (unsubscribed, trash failed)`);
+        else failed.push(name);
       }
     }
-
-    setBatch((prev) =>
-      prev ? { ...prev, phase: "results", succeeded, failed } : prev,
-    );
+    setBatch({ ...batch, phase: "results", succeeded, failed, partial,
+      error: results.length ? undefined : "Could not complete the batch. Check the mailbox before retrying.",
+    });
   };
 
   const closeBatch = () => {
@@ -538,7 +412,7 @@ export default function Mail() {
     succeeded.forEach((id) => removedIdsRef.current.add(id));
     setVendors((prev) => prev.filter((v) => !succeeded.includes(v.id)));
     setTotal((t) => t - succeeded.length);
-    setSelectedIds(new Set());
+    if (!batch.error) setSelectedIds(new Set());
     setBatch(null);
   };
 
@@ -557,174 +431,6 @@ export default function Mail() {
     try {
       await window.api.addWhitelistEntry(target);
       setModal(null);
-      removeVendor(vendor.id);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubscribeConfirm = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!modal || modal.kind !== "unsubscribe") return;
-    const { vendor, methods } = modal;
-    const best = methods ? pickBestMethod(methods) : undefined;
-    if (!best) return;
-
-    const origin = viewedMailboxEmail();
-    setActionLoading(true);
-    try {
-      if (best.method === "rfc8058") {
-        const fallbackMethods = (methods ?? []).filter((m) => m.method !== "rfc8058");
-        const result = await window.api.executeRfc8058(best.url);
-        if (result.success) {
-          requireSameMailbox(origin);
-          await window.api.markListUnsubscribed(vendor.id, best.url);
-          setModal(null);
-          setUnsubResult({ vendor, kind: "success", fallbackMethods: [], trashAlso: true });
-        } else {
-          setModal(null);
-          setUnsubResult({ vendor, kind: "failure", fallbackMethods, trashAlso: true, errorMessage: result.error });
-        }
-      } else if (best.url.startsWith("mailto:")) {
-        const { to, subject, body } = parseMailto(best.url);
-        const fallbackMethods = (methods ?? []).filter((m) => m.url !== best.url);
-        const result = await window.api.sendEmail(to, subject, body || PAPERWEIGHT_UNSUB_BODY);
-        if (result.success) {
-          requireSameMailbox(origin);
-          await window.api.markListUnsubscribed(vendor.id, best.url);
-          setModal(null);
-          setUnsubResult({ vendor, kind: "success", fallbackMethods: [], trashAlso: true });
-        } else {
-          setModal(null);
-          setUnsubResult({ vendor, kind: "failure", fallbackMethods, trashAlso: true, errorMessage: result.error });
-        }
-      } else {
-        await window.api.openUnsubscribeUrl(best.url);
-        setModal(null);
-        setUnsubCheck({ vendor, url: best.url, trashAlso: true });
-      }
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubResultDone = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubResult) return;
-    const { vendor, trashAlso } = unsubResult;
-    setActionLoading(true);
-    try {
-      if (trashAlso) {
-        const result = await window.api.trashVendorMessages(vendor.id, [...MARKETING_ACTION_TYPES]);
-        if (!result.success) {
-          setUnsubResult({
-            ...unsubResult,
-            errorMessage: result.error ?? "Unsubscribed, but couldn't move emails to trash.",
-          });
-          return;
-        }
-      }
-      setUnsubResult(null);
-      removeVendor(vendor.id);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubResultSpam = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubResult) return;
-    const { vendor } = unsubResult;
-    setActionLoading(true);
-    try {
-      const result = await window.api.reportSpamVendor(vendor.id);
-      if (!result.success) {
-        setUnsubResult({
-          ...unsubResult,
-          errorMessage: result.error ?? "Failed to report spam.",
-        });
-        return;
-      }
-      setUnsubResult(null);
-      removeVendor(vendor.id);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubResultFallback = async (entry: UnsubscribeEntry): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubResult) return;
-    const { vendor } = unsubResult;
-    const origin = viewedMailboxEmail();
-    setActionLoading(true);
-    try {
-      if (entry.url.startsWith("mailto:")) {
-        const { to, subject, body } = parseMailto(entry.url);
-        const result = await window.api.sendEmail(to, subject, body || PAPERWEIGHT_UNSUB_BODY);
-        if (result.success) {
-          requireSameMailbox(origin);
-          await window.api.markListUnsubscribed(vendor.id, entry.url);
-          setUnsubResult({ vendor, kind: "success", fallbackMethods: [], trashAlso: unsubResult.trashAlso });
-        } else {
-          setToast(result.error ?? "Could not send the unsubscribe email.");
-        }
-      } else {
-        await window.api.openUnsubscribeUrl(entry.url);
-        setUnsubResult(null);
-        setUnsubCheck({ vendor, url: entry.url, trashAlso: true });
-      }
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubCheckDone = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubCheck) return;
-    const { vendor, trashAlso } = unsubCheck;
-    const origin = viewedMailboxEmail();
-    setActionLoading(true);
-    try {
-      requireSameMailbox(origin);
-      await window.api.markListUnsubscribed(vendor.id, unsubCheck.url);
-      if (trashAlso) {
-        requireSameMailbox(origin);
-        const result = await window.api.trashVendorMessages(vendor.id, [...MARKETING_ACTION_TYPES]);
-        if (!result.success) {
-          setUnsubCheck(null);
-          setUnsubResult({
-            vendor,
-            kind: "success",
-            fallbackMethods: [],
-            trashAlso,
-            errorMessage: result.error ?? "Unsubscribed, but couldn't move emails to trash.",
-          });
-          return;
-        }
-      }
-      setUnsubCheck(null);
-      removeVendor(vendor.id);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleUnsubCheckSpam = async (): Promise<void> => {
-    if (!allowAction("execute")) return;
-    if (!unsubCheck) return;
-    const { vendor } = unsubCheck;
-    setActionLoading(true);
-    try {
-      const result = await window.api.reportSpamVendor(vendor.id);
-      if (!result.success) {
-        setUnsubCheck({
-          ...unsubCheck,
-          errorMessage: result.error ?? "Failed to report spam.",
-        });
-        return;
-      }
-      setUnsubCheck(null);
       removeVendor(vendor.id);
     } finally {
       setActionLoading(false);
@@ -787,7 +493,7 @@ export default function Mail() {
             title={labels.title}
             confirmLabel={
               batch.kind === "unsubscribe"
-                ? `Unsubscribe ${selectedIds.size} ${selectedIds.size === 1 ? "company" : "companies"}`
+                ? `Unsubscribe ${batch.total} ${batch.total === 1 ? "company" : "companies"}`
                 : batch.kind === "spam"
                   ? "Report spam"
                   : "Move to trash"
@@ -800,8 +506,8 @@ export default function Mail() {
               <>
                 <p>
                   Paperweight will automatically send unsubscribe requests to{" "}
-                  <strong>{selectedIds.size}</strong>{" "}
-                  {selectedIds.size === 1 ? "company" : "companies"}.
+                  <strong>{batch.total}</strong>{" "}
+                  {batch.total === 1 ? "company" : "companies"}.
                 </p>
                 <label className="flex items-center gap-2 cursor-pointer mt-1">
                   <input
@@ -814,7 +520,7 @@ export default function Mail() {
                       )
                     }
                   />
-                  <span>Also move all emails to trash after unsubscribing</span>
+                  <span>Also move marketing emails to trash after unsubscribing</span>
                 </label>
               </>
             )}
@@ -859,145 +565,21 @@ export default function Mail() {
           onConfirm={closeBatch}
           onCancel={closeBatch}
         >
-          <p>
-            Done — {batch.succeeded.length} {labels.successVerb}
-            {batch.failed.length > 0 ? `, ${batch.failed.length} failed.` : "."}
-          </p>
+          {batch.error ? <p role="alert">{batch.error}</p> : (
+            <p>
+              Done — {batch.succeeded.length} {labels.successVerb}
+              {batch.partial.length > 0 && `, ${batch.partial.length} partial`}
+              {batch.failed.length > 0 ? `, ${batch.failed.length} failed.` : "."}
+            </p>
+          )}
+          {batch.partial.length > 0 && (
+            <p className="text-base-content/60">Partial: {batch.partial.join(", ")}</p>
+          )}
           {batch.failed.length > 0 && (
             <p className="text-base-content/60">
               Failed: {batch.failed.join(", ")}
             </p>
           )}
-        </ActionModal>
-      );
-    }
-
-    // rfc8058 result — success or failure
-    if (unsubResult) {
-      const name =
-        unsubResult.vendor.name || unsubResult.vendor.root_domain || "this sender";
-
-      if (unsubResult.kind === "success") {
-        return (
-          <ActionModal
-            isOpen
-            title="Unsubscribe"
-            confirmLabel="Done"
-            confirmVariant="primary"
-            onConfirm={handleUnsubResultDone}
-            onCancel={() => {
-              if (!actionLoading) {
-                setUnsubResult(null);
-                if (!unsubResult.errorMessage) removeVendor(unsubResult.vendor.id);
-              }
-            }}
-            loading={actionLoading}
-          >
-            <p>
-              Successfully unsubscribed from <strong>{name}</strong>.
-            </p>
-            {unsubResult.errorMessage && (
-              <p className="text-error text-sm">{unsubResult.errorMessage}</p>
-            )}
-            <label className="flex items-center gap-2 cursor-pointer mt-1">
-              <input
-                type="checkbox"
-                className="checkbox checkbox-sm"
-                checked={unsubResult.trashAlso}
-                onChange={(e) =>
-                  setUnsubResult((prev) =>
-                    prev ? { ...prev, trashAlso: e.target.checked } : prev,
-                  )
-                }
-              />
-              <span>Also move all emails to trash</span>
-            </label>
-          </ActionModal>
-        );
-      }
-
-      // failure
-      const { fallbackMethods } = unsubResult;
-      return (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          secondaryLabel="Mark as spam"
-          secondaryVariant="neutral"
-          onSecondary={handleUnsubResultSpam}
-          onCancel={() => !actionLoading && setUnsubResult(null)}
-          loading={actionLoading}
-        >
-          <p>
-            Couldn't automatically unsubscribe from <strong>{name}</strong>.
-          </p>
-          {unsubResult.errorMessage && (
-            <p className="text-xs text-base-content/50 break-all">{unsubResult.errorMessage}</p>
-          )}
-          {fallbackMethods.length > 0 && (
-            <div className="space-y-2 mt-1">
-              <p className="text-base-content/60">Try another method:</p>
-              {fallbackMethods.map((entry) => (
-                <div
-                  key={entry.method}
-                  className="flex items-center justify-between gap-4"
-                >
-                  <span className="text-base-content/80">
-                    {unsubDescription(entry, name)}
-                  </span>
-                  <button
-                    className="btn btn-primary btn-sm shrink-0"
-                    disabled={actionLoading}
-                    onClick={() => handleUnsubResultFallback(entry)}
-                  >
-                    Try
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </ActionModal>
-      );
-    }
-
-    // Unsubscribe confirmation check (shown after opening external link)
-    if (unsubCheck) {
-      const name =
-        unsubCheck.vendor.name ||
-        unsubCheck.vendor.root_domain ||
-        "this sender";
-      return (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          secondaryLabel="No, mark as spam"
-          secondaryVariant="neutral"
-          confirmLabel="Yes, mark done"
-          confirmVariant="primary"
-          onSecondary={handleUnsubCheckSpam}
-          onConfirm={handleUnsubCheckDone}
-          onCancel={() => !actionLoading && setUnsubCheck(null)}
-          loading={actionLoading}
-        >
-          <p>
-            Did you successfully unsubscribe from <strong>{name}</strong>?
-          </p>
-          {unsubCheck.errorMessage && (
-            <p className="text-error text-sm">{unsubCheck.errorMessage}</p>
-          )}
-          <label className="flex items-center gap-2 cursor-pointer mt-1">
-            <input
-              type="checkbox"
-              className="checkbox checkbox-sm"
-              checked={unsubCheck.trashAlso}
-              onChange={(e) =>
-                setUnsubCheck((prev) =>
-                  prev ? { ...prev, trashAlso: e.target.checked } : prev,
-                )
-              }
-            />
-            <span>Also move all emails to trash when marking unsubscribe done</span>
-          </label>
         </ActionModal>
       );
     }
@@ -1072,8 +654,8 @@ export default function Mail() {
 
     // ---- Unsubscribe ----
     if (kind === "unsubscribe") {
-      const { methods } = modal;
-      const best = methods ? pickBestMethod(methods) : undefined;
+      const methods = modal.methods ?? [];
+      const best = selectUnsubscribe(methods);
 
       if (!best) {
         return (
@@ -1096,17 +678,16 @@ export default function Mail() {
       }
 
       return (
-        <ActionModal
-          isOpen
-          title="Unsubscribe"
-          confirmLabel="Unsubscribe"
-          confirmVariant="primary"
-          onConfirm={handleUnsubscribeConfirm}
-          onCancel={closeModal}
-          loading={actionLoading}
-        >
-          <p>{unsubDescription(best, name)}</p>
-        </ActionModal>
+        <UnsubscribeModal
+          vendorId={vendor.id}
+          name={name}
+          entry={best}
+          alternatives={methods.filter(m => best.method === "rfc8058" ? m.method !== "rfc8058" : m.url !== best.url)}
+          onClose={completed => {
+            closeModal();
+            if (completed) removeVendor(vendor.id);
+          }}
+        />
       );
     }
 
@@ -1164,13 +745,6 @@ export default function Mail() {
         <h1 className="text-2xl font-bold">Mailing lists</h1>
         <p className="text-sm text-base-content/50 mt-1">Newsletters and promotional emails you can unsubscribe from. We unsubscribe automatically where possible, otherwise open the link for you.</p>
       </div>
-
-      {toast && (
-        <div role="alert" className="alert alert-warning">
-          <span>{toast}</span>
-          <button className="btn btn-ghost btn-xs" onClick={() => setToast(null)}>✕</button>
-        </div>
-      )}
 
       {/* Toolbar */}
       <div className="flex items-center gap-3">
@@ -1452,7 +1026,7 @@ export default function Mail() {
                           className="btn btn-ghost btn-xs text-base-content/40 hover:text-base-content"
                           onClick={(e) => {
                             e.stopPropagation();
-                            const groupKey = vendor.company_slug ?? vendor.root_domain ?? String(vendor.id);
+                            const groupKey = companyKey(vendor);
                             navigate(`/accounts/${encodeURIComponent(groupKey)}`);
                           }}
                         >

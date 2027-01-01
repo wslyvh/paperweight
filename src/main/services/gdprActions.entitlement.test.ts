@@ -17,6 +17,7 @@ vi.mock("../utils/log", () => {
   return { dbLog: logger, licenseLog: logger };
 });
 vi.mock("./vendors", () => ({
+  getCompanyRelationship: () => ({ references: [] }),
   getRequestContact: () => ({
     vendor: { id: 1, root_domain: "example.test", account_email: "person@example.test" },
     company: { email: "privacy@example.test" },

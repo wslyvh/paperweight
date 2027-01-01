@@ -22,12 +22,32 @@ vi.mock("../utils/log", () => {
 import { getDb, initDb } from "../db";
 import { clearSyncData, getSyncState, runSync, setProgressEmitter } from "./sync";
 import { createGdprCase, getGdprCaseById } from "./cases";
+import { getRequestContact } from "./vendors";
+import { requestContactDefaults } from "@shared/gdpr/contact";
 
 beforeEach(() => {
   initDb(":memory:", "/nonexistent", "/nonexistent");
   getDb().exec("DELETE FROM vendors;");
   vi.clearAllMocks();
   mockProvider.listMessages.mockImplementation(async () => ({ messages: [] }));
+});
+
+it("separates companies under a public suffix while keeping their own subdomains together", async () => {
+  const senders = ["support@alpha.co.id", "orders@mail.alpha.co.id", "privacy@beta.co.id", "privacy@co.id"];
+  mockProvider.listMessages.mockResolvedValueOnce({ messages: senders.map(senderEmail => ({
+    id: senderEmail, senderEmail, senderName: "", date: Date.now(), subject: "", snippet: "", headersJson: "[]",
+    analysis: {
+      version: "test", lang: "eng", findings: [], text: "", type: "update", typeConfidence: 1, typeSignals: [],
+    },
+  })) });
+  await runSync();
+  expect(getDb().prepare("SELECT root_domain FROM vendors ORDER BY root_domain").pluck().all())
+    .toEqual(["alpha.co.id", "beta.co.id"]);
+  for (const domain of ["alpha.co.id", "beta.co.id"]) {
+    const contact = getRequestContact(domain);
+    expect(requestContactDefaults(contact, "me@example.test").recipient)
+      .toBe(domain === "alpha.co.id" ? "support@alpha.co.id" : "privacy@beta.co.id");
+  }
 });
 
 it("walks history without any license and preserves a previous Free account's cursor", async () => {

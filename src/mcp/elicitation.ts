@@ -1,3 +1,4 @@
+import { randomUUID, createHash } from "node:crypto";
 import {
   acceptedContent,
   inputRequired,
@@ -91,9 +92,9 @@ function confirmationSchema(prompt: ConfirmationPrompt) {
   });
 }
 
-function confirmationView(context: ServerContext) {
+function confirmationView(context: ServerContext, key: string) {
   try {
-    return inputResponse(context.mcpReq.inputResponses, CONFIRM_KEY);
+    return inputResponse(context.mcpReq.inputResponses, key);
   } catch {
     return { kind: "missing" as const };
   }
@@ -102,15 +103,16 @@ function confirmationView(context: ServerContext) {
 export function resolveUserConfirmation(
   context: ServerContext,
   prompt: ConfirmationPrompt,
+  key = CONFIRM_KEY,
 ): ConfirmationResolution {
-  const view = confirmationView(context);
+  const view = confirmationView(context, key);
   if (view.kind === "elicit") {
     if (view.action === "cancel") return { kind: "cancelled" };
     if (view.action !== "accept") return { kind: "declined" };
   }
 
   const schema = confirmationSchema(prompt);
-  const accepted = acceptedContent(context.mcpReq.inputResponses, CONFIRM_KEY, schema);
+  const accepted = acceptedContent(context.mcpReq.inputResponses, key, schema);
   if (accepted?.confirm === true) return { kind: "confirmed" };
   if (view.kind === "elicit") return { kind: "declined" };
   if (!clientCanConfirm(context)) return { kind: "unavailable" };
@@ -120,7 +122,7 @@ export function resolveUserConfirmation(
       kind: "input_required",
       result: inputRequired({
         inputRequests: {
-          confirm: inputRequired.elicit({
+          [key]: inputRequired.elicit({
             message: prompt.message,
             requestedSchema: schema,
           }),
@@ -133,14 +135,39 @@ export function resolveUserConfirmation(
 }
 
 export async function requestOutboundEmailApproval(
-  context: ServerContext,
+  approve: (targets: unknown, prompt: ConfirmationPrompt) => ConfirmationResolution,
+  targets: unknown,
   message: string,
 ): Promise<ApprovalResult> {
-  const resolved = resolveUserConfirmation(context, {
+  const resolved = approve(targets, {
     message,
     title: "Send email",
     description: "Confirm that Paperweight may send this email.",
   });
   if (resolved.kind === "input_required") throw new UserInputRequired(resolved.result);
   return resolved.kind;
+}
+
+// Consume a response before any await, including denied or changed retries.
+export function createApprovals() {
+  const pending = new Map<string, { digest: string; expires: number }>();
+  return (context: ServerContext) => {
+    const responses = Object.keys(context.mcpReq.inputResponses ?? {});
+    const key = responses[0] ?? `batch_${randomUUID()}`;
+    const plan = pending.get(key);
+    pending.delete(key);
+    return (targets: unknown, prompt: ConfirmationPrompt): ConfirmationResolution => {
+      const digest = createHash("sha256").update(JSON.stringify(targets)).digest("hex");
+      const now = Date.now();
+      if (responses.length && (responses.length !== 1 || plan?.digest !== digest || plan.expires <= now)) {
+        return { kind: "declined" };
+      }
+      const approval = resolveUserConfirmation(context, prompt, key);
+      if (approval.kind === "input_required" && !plan) {
+        if (pending.size >= 32) pending.delete(pending.keys().next().value!);
+        pending.set(key, { digest, expires: now + 300_000 });
+      }
+      return approval.kind === "confirmed" && !plan ? { kind: "declined" } : approval;
+    };
+  };
 }

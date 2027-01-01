@@ -147,6 +147,18 @@ describe("deriveNextAction", () => {
 });
 
 describe("closeGdprCase / reopenGdprCase", () => {
+  it("keeps the original recipient and stops follow-ups when dismissed", () => {
+    const vendorId = insertVendor("dismiss.test");
+    const { id } = createGdprCase({ vendorId, requestType: "deletion", openedAt: daysAgo(40),
+      recipientEmail: "privacy@other.test" });
+    closeGdprCase(id, "dismissed");
+    closeGdprCase(id);
+    const detail = getGdprCaseById(id)!;
+    expect(detail).toMatchObject({ status: "closed", outcome: "dismissed", recipientEmail: "privacy@other.test" });
+    expect(detail.nextAction).toBeUndefined();
+    expect(detail.events.filter(e => e.actionType === "case_closed")).toHaveLength(1);
+  });
+
   it("sets outcome and closed_at, logs a case_closed event, clears nextAction", () => {
     const vendorId = insertVendor("closeme.com");
     const created = createGdprCase({ vendorId, requestType: "access", openedAt: daysAgo(40) });

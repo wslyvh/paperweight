@@ -9,6 +9,7 @@ vi.mock("./email", () => ({ sendEmail: vi.fn() }));
 vi.mock("./settings", () => ({ requirePro: vi.fn(), getSetting: vi.fn(() => "Test User") }));
 vi.mock("./vendors", () => ({
   getRequestContact: vi.fn(),
+  getCompanyRelationship: () => ({ references: [] }),
   updateVendor: vi.fn(),
 }));
 
@@ -54,6 +55,7 @@ describe("sendPrivacyRequest", () => {
 
     expect(update).toHaveBeenCalledWith(7, { account_email: "alias@example.test" });
     expect(approve).toHaveBeenCalledWith({
+      message: expect.objectContaining({ subject: expect.any(String), body: expect.any(String) }),
       companyName: "example.nl",
       recipient: "privacy@example.nl",
       action: "access",
@@ -88,59 +90,55 @@ describe("sendPrivacyRequest", () => {
     )).resolves.toEqual({ status: "sent_case_failed", messageId: "sent-id" });
     expect(send).toHaveBeenCalledTimes(1);
 
+    const original = createCase.mock.calls[0][0];
+    getDetail.mockReturnValue({
+      vendor: { id: 7, root_domain: "example.nl", account_email: "new@example.test" },
+      company: { email: "new@example.nl" }, senders: [], receivedAddresses: [],
+    } as never);
+    const retry = { vendorId: 7, companyKey: "example.nl", requestType: "access", sentMessageId: "sent-id" } as const;
+    await expect(sendPrivacyRequest(retry, "other@example.test")).resolves.toMatchObject({ status: "failed" });
+    expect(createCase).toHaveBeenCalledTimes(1);
     await expect(sendPrivacyRequest(
-      { vendorId: 7, companyKey: "example.nl", requestType: "access", sentMessageId: "sent-id" },
+      retry,
       "mailbox@example.test", approve,
     )).resolves.toEqual({ status: "sent", caseId: 12, messageId: "sent-id" });
     expect(send).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledTimes(1);
+    expect(createCase.mock.calls[1][0]).toEqual(original);
+    await expect(sendPrivacyRequest(retry, "mailbox@example.test")).resolves.toMatchObject({ status: "failed" });
   });
 
-  it("records without sending again when the provider omitted a message id", async () => {
-    getDetail.mockReturnValue({
-      vendor: { id: 7, root_domain: "example.nl" },
-      company: { email: "privacy@example.nl" },
-      senders: [],
-      receivedAddresses: [],
-    } as never);
+  it("distinguishes two failed inserts without provider IDs and never guesses or resends", async () => {
+    getDetail.mockReturnValue({ vendor: { id: 7, root_domain: "example.nl" }, senders: [], receivedAddresses: [] } as never);
     send.mockResolvedValue({ success: true });
-    createCase.mockImplementationOnce(() => { throw new Error("disk full"); });
-    createCase.mockReturnValue({ id: 12 } as never);
-
-    await expect(sendPrivacyRequest(
-      { vendorId: 7, companyKey: "example.nl", requestType: "access" },
-      "mailbox@example.test", approve,
-    )).resolves.toEqual({ status: "sent_case_failed" });
-    expect(send).toHaveBeenCalledTimes(1);
-
-    await expect(sendPrivacyRequest(
-      { vendorId: 7, companyKey: "example.nl", requestType: "access", recordOnly: true },
-      "mailbox@example.test", approve,
-    )).resolves.toEqual({ status: "sent", caseId: 12 });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(approve).toHaveBeenCalledTimes(1);
+    const fail = () => { throw new Error("disk full"); };
+    createCase.mockImplementationOnce(fail).mockImplementationOnce(fail).mockReturnValue({ id: 12 } as never);
+    const req = { vendorId: 7, companyKey: "example.nl", requestType: "access" } as const;
+    const mailbox = "me@example.test";
+    const first = await sendPrivacyRequest({ ...req, recipient: "first@example.nl" }, mailbox, approve);
+    const second = await sendPrivacyRequest({ ...req, recipient: "second@example.nl" }, mailbox, approve);
+    expect((await sendPrivacyRequest({ ...req, recordOnly: true }, mailbox)).status).toBe("failed");
+    expect(second.recoveryId).not.toBe(first.recoveryId);
+    const retry = { ...req, recordOnly: true, sentMessageId: second.recoveryId };
+    expect((await sendPrivacyRequest(retry, mailbox)).status).toBe("sent");
+    expect(createCase.mock.calls[2][0]).toEqual(createCase.mock.calls[1][0]);
+    expect(createCase.mock.calls[2][0].sentMessageId).toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it("records the original sent content after account details change, without sending or updating settings", async () => {
+  it("rejects a retry with no stored send even when all request fields are present", async () => {
     getDetail.mockReturnValue({
       vendor: { id: 7, account_email: "new@example.test" },
       company: { email: "other@example.test" }, senders: [], receivedAddresses: [],
     } as never);
-    createCase.mockReturnValue({ id: 12 } as never);
-    await sendPrivacyRequest({
+    const request = {
       vendorId: 7, companyKey: "example.test", requestType: "access", recordOnly: true,
       requester: "alias@example.test", recipient: "privacy@example.test", userName: "Original",
       reference: "C123", phoneSuffix: "482", language: "en",
-    }, "mailbox@example.test");
+    } as const;
+    expect((await sendPrivacyRequest(request, "mailbox@example.test")).status).toBe("failed");
+    expect(createCase).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-    const recorded = createCase.mock.calls[0][0];
-    expect(recorded.accountEmail).toBe("alias@example.test");
-    expect(recorded.recipientEmail).toBe("privacy@example.test");
-    expect(recorded.body).toContain("alias@example.test");
-    expect(recorded.body).toContain("C123");
-    expect(recorded.body).toContain("482");
-    expect(recorded.body).toContain("Original");
   });
 
   it("does not send when only a no-reply address is available", async () => {
@@ -225,6 +223,7 @@ describe("sendPrivacyRequest", () => {
       "mailbox@example.test", decline,
     )).resolves.toEqual({ status: "declined" });
     expect(decline).toHaveBeenCalledWith({
+      message: expect.objectContaining({ subject: expect.any(String), body: expect.any(String) }),
       companyName: "Example",
       recipient: "legal@other-domain.test",
       action: "deletion",
@@ -235,6 +234,18 @@ describe("sendPrivacyRequest", () => {
 });
 
 describe("sendCaseMessage", () => {
+  it.each(["reminder", "followup"] as const)("blocks a mismatched %s before approval", async action => {
+    getCase.mockReturnValue({ id: 4, vendorId: 7, status: "active", nextAction: action,
+      recipientEmail: "privacy@notexample.test", vendorDomain: "example.test", events: [],
+      requestType: "deletion", openedAt: Date.now() } as never);
+    getDetail.mockReturnValue({ vendor: { id: 7, root_domain: "example.test" }, senders: [] } as never);
+    await expect(sendCaseMessage(4, action, "me@example.test", approve))
+      .resolves.toEqual({ status: "recipient_mismatch" });
+    expect(approve).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(addEvent).not.toHaveBeenCalled();
+  });
+
   it("only sends the action currently due and records it after success", async () => {
     getCase.mockReturnValue({
       id: 4,
@@ -260,9 +271,11 @@ describe("sendCaseMessage", () => {
       "original-id",
     );
     expect(approve).toHaveBeenCalledWith({
+      message: expect.objectContaining({ subject: expect.any(String), body: expect.any(String) }),
       companyName: "Example",
       recipient: "privacy@example.test",
       action: "reminder",
+      inReplyTo: "original-id",
     });
     expect(addEvent).toHaveBeenCalledWith(
       4,
@@ -305,6 +318,8 @@ describe("sendCaseMessage", () => {
       .resolves.toEqual({ status: "sent_event_failed", messageId: "follow-id" });
     expect(send).toHaveBeenCalledTimes(1);
 
+    const { getSetting } = await import("./settings");
+    vi.mocked(getSetting).mockReturnValue("Changed after send");
     await expect(sendCaseMessage(
       4,
       "reminder",
@@ -315,11 +330,7 @@ describe("sendCaseMessage", () => {
     )).resolves.toEqual({ status: "sent", messageId: "follow-id" });
     expect(send).toHaveBeenCalledTimes(1);
     expect(approve).toHaveBeenCalledTimes(1);
-    expect(addEvent).toHaveBeenCalledWith(
-      4,
-      "reminder_sent",
-      expect.objectContaining({ messageId: "follow-id" }),
-    );
+    expect(addEvent.mock.calls[1]).toEqual(addEvent.mock.calls[0]);
   });
 });
 

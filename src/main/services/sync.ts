@@ -160,6 +160,7 @@ function processMessagesBatch(messages: EmailMessage[]): void {
       continue;
 
     const vendorDomain = getVendorDomain(msg.senderEmail);
+    if (!vendorDomain) continue;
     const vendorId = findOrCreateVendor(vendorDomain);
     vendorIds.add(vendorId);
 

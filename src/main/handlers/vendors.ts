@@ -58,7 +58,7 @@ export function registerVendorHandlers(): void {
 
   handle(IPC.setVendorAccountEmail, (_event, vendorId: unknown, email: unknown) => {
     if (typeof vendorId !== "number") throw new Error("Invalid vendor id");
-    if (!isString(email) || !email.includes("@")) throw new Error("Invalid email");
+    if (!isString(email)) throw new Error("Invalid email");
     updateVendor(vendorId, { account_email: email });
   });
 

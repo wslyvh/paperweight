@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import {
+  createApprovals,
   bindApprovalServer,
   requestOutboundEmailApproval,
   resolveUserConfirmation,
@@ -139,7 +140,7 @@ describe("resolveUserConfirmation", () => {
   it("throws UserInputRequired from the outbound-mail helper so nested sends can pause", async () => {
     const result = { resultType: "input_required" };
     mockedInputRequired.mockReturnValue(result as never);
-    await expect(requestOutboundEmailApproval(context(), "Send?")).rejects.toBeInstanceOf(UserInputRequired);
-    await expect(requestOutboundEmailApproval(context(), "Send?")).rejects.toMatchObject({ result });
+    await expect(requestOutboundEmailApproval(createApprovals()({ mcpReq: {} } as ServerContext), ["test"], "Send?")).rejects.toBeInstanceOf(UserInputRequired);
+    await expect(requestOutboundEmailApproval(createApprovals()({ mcpReq: {} } as ServerContext), ["test"], "Send?")).rejects.toMatchObject({ result });
   });
 });

@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+vi.mock("../sync-manager", () => ({ markProfileAnalysisStale: vi.fn() }));
 vi.mock("../credentials", () => ({
   emailToFileKey: vi.fn(),
   listAccounts: vi.fn(() => []),
@@ -9,8 +10,9 @@ vi.mock("../utils/log", () => {
 });
 
 import { getDb, initDb } from "../db";
+import { markProfileAnalysisStale } from "../sync-manager";
+import { confirmPiiFinding } from "./profileChanges";
 import {
-  confirmPiiFinding,
   getPiiOverview,
   getPiiValueCompanies,
   getVendorPiiSummary,
@@ -504,11 +506,13 @@ describe("confirmPiiFinding", () => {
   });
 
   it("is idempotent and rejects a reference that no longer resolves", () => {
+    vi.mocked(markProfileAnalysisStale).mockClear();
     const vid = insertVendor();
     insertMsg("m1", vid, 100);
     const ref = insertFinding("m1", "email", "alex@personal.example");
 
     expect(confirmPiiFinding(ref)).toBe(true);
+    expect(markProfileAnalysisStale).toHaveBeenCalledTimes(1);
     expect(confirmPiiFinding(ref)).toBe(false);
     expect(
       getDb()
@@ -516,6 +520,7 @@ describe("confirmPiiFinding", () => {
         .get(),
     ).toEqual({ count: 1 });
     expect(() => confirmPiiFinding(999_999)).toThrow(/no longer available/);
+    expect(markProfileAnalysisStale).toHaveBeenCalledTimes(1);
   });
 
   it("does not file an email finding that is not a valid address", () => {
@@ -962,10 +967,8 @@ describe("getPiiValueCompanies — what a Personal Data row expands to", () => {
 
     const { ref, companyCount } = getPiiOverview().values[0];
     expect(companyCount).toBe(1);
-    // groupKey resolves the company page, which getVendorDetail matches on
-    // company_slug OR root_domain.
     expect(getPiiValueCompanies(ref)).toEqual([
-      { groupKey: "example", name: "example.com", lastSeen: 900, sourceMessageId: "m2" },
+      { groupKey: "example.com", name: "example.com", lastSeen: 900, sourceMessageId: "m2" },
     ]);
   });
 

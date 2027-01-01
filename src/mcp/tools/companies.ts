@@ -1,4 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { CASE_OUTCOMES } from "../../shared/types";
+import { companyKey } from "../../shared/companyKey";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { FINDING_TYPES } from "@paperweight/analysis/contracts";
 import { withCredentialAccount } from "../../main/credentials";
@@ -18,6 +20,7 @@ import {
   removeWhitelistEntry,
 } from "../../main/services/settings";
 import { unsubscribeVendor } from "../../main/services/unsubscribe";
+import { resolveActionVendors } from "../../main/services/vendorIds";
 import {
   getVendorDetail,
   queryVendors,
@@ -26,8 +29,10 @@ import {
 import { RISK_CATEGORIES } from "../../shared/vendor-risk";
 import { MARKETING_ACTION_TYPES } from "../../shared/types";
 import type { Vendor, VendorQuery } from "../../shared/types";
+import { selectUnsubscribe, unsubscribeMethod, type UnsubscribeResult } from "../../shared/unsubscribe";
 import { isEmailOrDomain } from "../../shared/validation";
 import { READ_ONLY_TOOL_ANNOTATIONS, WRITE_TOOL_ANNOTATIONS } from "../annotations";
+import { createApprovals } from "../elicitation";
 import { agentToolResult } from "../payload";
 import { mailboxReference, parseMailboxReference } from "../identifiers";
 import {
@@ -124,10 +129,6 @@ const searchCompaniesInputSchema = z.object({
     .describe("Results per page, up to 50."),
 });
 
-function companyKey(vendor: Vendor): string {
-  return vendor.company_slug ?? vendor.root_domain ?? String(vendor.id);
-}
-
 function mapCompanySummary(vendor: Vendor) {
   return {
     key: mailboxReference(companyKey(vendor)),
@@ -160,6 +161,22 @@ function companySort(sort: z.infer<typeof searchCompaniesInputSchema>["sort"]): 
   if (sort === "name") return { sortBy: "name", sortDir: "ASC" };
   if (sort === "domain") return { sortBy: "root_domain", sortDir: "ASC" };
   return { sortBy: "message_count", sortDir: "DESC" };
+}
+
+function unsubscribeResult(mailbox: string, vendor: Vendor, result: UnsubscribeResult) {
+  const { status, method, url, remainingTargets } = result;
+  const toolResult = agentToolResult({
+    mailbox,
+    company: { key: mailboxReference(companyKey(vendor), mailbox), name: vendor.name, domain: vendor.root_domain },
+    status, method, url, remainingTargets,
+  }, status === "failed");
+  if (status === "manual_required" && url) {
+    return { ...toolResult, content: [{ type: "text" as const, text: `Open this unsubscribe page:\n${url}` }] };
+  }
+  if (status === "not_available") {
+    return { ...toolResult, content: [{ type: "text" as const, text: "No unsubscribe link or email is on file for this company." }] };
+  }
+  return toolResult;
 }
 
 export function registerCompanyTools(server: McpServer, includeWrites: boolean): void {
@@ -274,7 +291,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
           id: z.string(),
           requestType: z.enum(["access", "deletion"]),
           status: z.enum(["active", "closed"]),
-          outcome: z.enum(["resolved", "escalated", "delivery_failed"]).optional(),
+          outcome: z.enum(CASE_OUTCOMES).optional(),
           recipientEmail: z.string().optional(),
           openedAt: z.number().nonnegative(),
           closedAt: z.number().nonnegative().optional(),
@@ -289,7 +306,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
           actionedAt: z.number().nonnegative(),
           caseId: z.string().optional(),
           caseRequestType: z.enum(["access", "deletion"]).optional(),
-          caseOutcome: z.enum(["resolved", "escalated", "delivery_failed"]).optional(),
+          caseOutcome: z.enum(CASE_OUTCOMES).optional(),
         })),
       }),
     },
@@ -300,11 +317,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
         const pii = getVendorPiiSummary(detail.vendor.id);
         const cases = queryGdprCases({ vendorId: detail.vendor.id });
         const unsubscribeEntries = getAllUnsubscribeMethodsForVendor(detail.vendor.id);
-        const availableUnsubscribeMethods = [...new Set(unsubscribeEntries.map((entry) => {
-          if (entry.method === "rfc8058") return "one_click" as const;
-          if (entry.url.toLowerCase().startsWith("mailto:")) return "email" as const;
-          return "browser" as const;
-        }))];
+        const availableUnsubscribeMethods = [...new Set(unsubscribeEntries.map(unsubscribeMethod))];
         const revealedPiiValues = new Map(
           revealVendorPiiValues(detail.vendor.id).map((item) => [item.ref, item.value]),
         );
@@ -394,10 +407,67 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
     },
   );
 
+  const approvals = createApprovals();
+  async function mailAction(
+    context: ServerContext,
+    { mailbox, key }: { mailbox: string; key: string },
+    action: "unsubscribe" | "trash" | "spam",
+    scope: "marketing" | "all" = "marketing",
+  ) {
+    const approve = approvals(context);
+    if (!(await hasWriteAccess())) return await writeAccessError();
+    try {
+      requireSelectedMailbox(mailbox);
+      const [vendor] = resolveActionVendors([parseMailboxReference(key)]);
+      const domain = companyKey(vendor);
+      return await withSelectedMailboxAction(async email => {
+        const target = action === "unsubscribe"
+          ? selectUnsubscribe(getAllUnsubscribeMethodsForVendor(vendor.id)) : undefined;
+        const method = target && unsubscribeMethod(target);
+        if (action === "unsubscribe" && (!target || method === "browser")) {
+          if (Object.keys(context.mcpReq.inputResponses ?? {}).length) {
+            return agentToolResult({ reason: "The unsubscribe target changed." }, true);
+          }
+          const result = target ? await unsubscribeVendor(vendor.id, target)
+            : { status: "not_available" as const, remainingTargets: 0 };
+          return unsubscribeResult(mailbox, vendor, result);
+        }
+        const effect = {
+          unsubscribe: method === "email" ? "Send an unsubscribe email" : "Send a one-click unsubscribe request",
+          spam: "Report marketing mail as spam",
+          trash: scope === "all" ? "Move all mail to trash, including orders, receipts and password resets"
+            : "Move marketing mail to trash",
+        }[action];
+        const approval = approve([mailbox, email, key, vendor.id, domain, action, scope, target?.method, target?.url], {
+          message: `Mailbox: ${email}\nCompany: ${domain}\n${effect}?`,
+          title: "Confirm mail action", description: "Apply to this company.",
+        });
+        if (approval.kind === "input_required") return approval.result;
+        if (approval.kind !== "confirmed") {
+          return agentToolResult({ status: approval.kind, reason: "Explicit confirmation required." }, true);
+        }
+        if (target) {
+          const result = await withCredentialAccount(email, () => unsubscribeVendor(vendor.id, target));
+          return unsubscribeResult(mailbox, vendor, result);
+        }
+        const result = await withCredentialAccount(email, () => action === "spam"
+          ? spamVendorMessages(vendor.id)
+          : trashVendorMessages(vendor.id, scope === "marketing" ? [...MARKETING_ACTION_TYPES] : undefined));
+        if (!result.success) throw new Error(result.error);
+        return agentToolResult({
+          mailbox, companyKey: mailboxReference(domain, mailbox), status: "completed" as const,
+          ...(action === "trash" ? { scope } : {}),
+        });
+      });
+    } catch {
+      return agentToolResult({ reason: `Paperweight could not complete the ${action} action.` }, true);
+    }
+  }
+
   if (includeWrites) server.registerTool(
     "unsubscribe_company",
     {
-      description: "Unsubscribe from one mailing list at this company. Completes a single one-click or email target per call and leaves other lists pending — call again for each remaining target. If the list only has a web page, return that url so the user can open it and do not mark it completed. Never tell them to use the Paperweight app.",
+      description: "Unsubscribe from one mailing list at this company. After user confirmation, completes a single one-click or email target per call and leaves other lists pending — call again for each remaining target. If the list only has a web page, return that url so the user can open it and do not mark it completed. Never tell them to use the Paperweight app.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -424,68 +494,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
           .describe("Mailing-list targets still pending for this company after this call."),
       }),
     },
-    async ({ mailbox: requestedMailbox, key }) => {
-      if (!(await hasWriteAccess())) return await writeAccessError();
-      try {
-        requireSelectedMailbox(requestedMailbox);
-        const companyReference = parseMailboxReference(key);
-        const { detail, result } = await withSelectedMailboxAction(
-          async (selectedMailbox) => {
-            const selectedDetail = getVendorDetail(companyReference);
-            const selectedResult = await withCredentialAccount(
-              selectedMailbox,
-              () => unsubscribeVendor(selectedDetail.vendor.id),
-            );
-            return {
-              detail: selectedDetail,
-              result: selectedResult,
-            };
-          },
-        );
-        const response = {
-          mailbox: requestedMailbox,
-          company: {
-            key: mailboxReference(companyKey(detail.vendor), requestedMailbox),
-            name: detail.vendor.name,
-            domain: detail.vendor.root_domain ?? undefined,
-          },
-          status: result.status,
-          method: result.method,
-          ...(typeof result.remainingTargets === "number"
-            ? { remainingTargets: result.remainingTargets }
-            : {}),
-          ...(result.url ? { url: result.url } : {}),
-        };
-        const toolResult = agentToolResult(response, result.status === "failed");
-        if (result.status === "manual_required" && result.url) {
-          return {
-            ...toolResult,
-            content: [{
-              type: "text" as const,
-              text: `Open this unsubscribe page:\n${result.url}`,
-            }],
-          };
-        }
-        if (result.status === "not_available") {
-          return {
-            ...toolResult,
-            content: [{
-              type: "text" as const,
-              text: "No unsubscribe link or email is on file for this company.",
-            }],
-          };
-        }
-        return toolResult;
-      } catch (error) {
-        const message = error instanceof Error && error.message.startsWith("This action belongs to")
-          ? error.message
-          : "Paperweight could not unsubscribe from that company.";
-        return {
-          content: [{ type: "text" as const, text: message }],
-          isError: true,
-        };
-      }
-    },
+    (input, context) => mailAction(context, input, "unsubscribe"),
   );
 
   if (includeWrites) server.registerTool(
@@ -537,7 +546,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
         mailbox: mailboxSchema,
         key: z.string().trim().min(1).max(500)
           .describe("The key returned by search_companies."),
-        email: z.string().trim().email().max(320),
+        email: z.string().trim(),
       }),
       outputSchema: z.object({
         mailbox: z.string(),
@@ -607,7 +616,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
   if (includeWrites) server.registerTool(
     "trash_company_messages",
     {
-      description: "Move a company's messages to trash. The default marketing scope only moves marketing mail; all also moves orders, receipts, password resets, and every other message from that company.",
+      description: "Move a company's messages to trash after user confirmation. The default marketing scope only moves marketing mail; all also moves orders, receipts, password resets, and every other message from that company.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -627,47 +636,13 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
         status: z.literal("completed"),
       }),
     },
-    async ({ mailbox: requestedMailbox, key, scope }) => {
-      if (!(await hasWriteAccess())) return await writeAccessError();
-      try {
-        requireSelectedMailbox(requestedMailbox);
-        const companyReference = parseMailboxReference(key);
-        const { detail, result } = await withSelectedMailboxAction(
-          async (selectedMailbox) => {
-            const selectedDetail = getVendorDetail(companyReference);
-            const selectedResult = await withCredentialAccount(selectedMailbox, () =>
-              trashVendorMessages(
-                selectedDetail.vendor.id,
-                scope === "marketing" ? [...MARKETING_ACTION_TYPES] : undefined,
-              )
-            );
-            return {
-              detail: selectedDetail,
-              result: selectedResult,
-            };
-          },
-        );
-        if (!result.success) throw new Error(result.error);
-        const response = {
-          mailbox: requestedMailbox,
-          companyKey: mailboxReference(companyKey(detail.vendor), requestedMailbox),
-          scope,
-          status: "completed" as const,
-        };
-        return agentToolResult(response);
-      } catch {
-        return {
-          content: [{ type: "text" as const, text: "Paperweight could not move those messages to trash." }],
-          isError: true,
-        };
-      }
-    },
+    (input, context) => mailAction(context, input, "trash", input.scope),
   );
 
   if (includeWrites) server.registerTool(
     "report_company_spam",
     {
-      description: "Report a company's marketing messages as spam, then remove the completed records from Paperweight.",
+      description: "After user confirmation, report a company's marketing messages as spam, then remove the completed records from Paperweight.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -685,38 +660,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
         status: z.literal("completed"),
       }),
     },
-    async ({ mailbox: requestedMailbox, key }) => {
-      if (!(await hasWriteAccess())) return await writeAccessError();
-      try {
-        requireSelectedMailbox(requestedMailbox);
-        const companyReference = parseMailboxReference(key);
-        const { detail, result } = await withSelectedMailboxAction(
-          async (selectedMailbox) => {
-            const selectedDetail = getVendorDetail(companyReference);
-            const selectedResult = await withCredentialAccount(
-              selectedMailbox,
-              () => spamVendorMessages(selectedDetail.vendor.id),
-            );
-            return {
-              detail: selectedDetail,
-              result: selectedResult,
-            };
-          },
-        );
-        if (!result.success) throw new Error(result.error);
-        const response = {
-          mailbox: requestedMailbox,
-          companyKey: mailboxReference(companyKey(detail.vendor), requestedMailbox),
-          status: "completed" as const,
-        };
-        return agentToolResult(response);
-      } catch {
-        return {
-          content: [{ type: "text" as const, text: "Paperweight could not report those messages as spam." }],
-          isError: true,
-        };
-      }
-    },
+    (input, context) => mailAction(context, input, "spam"),
   );
 
   server.registerTool(

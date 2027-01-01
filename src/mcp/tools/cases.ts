@@ -1,3 +1,5 @@
+import { CASE_OUTCOMES } from "../../shared/types";
+import { companyKey } from "../../shared/companyKey";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { READ_ONLY_TOOL_ANNOTATIONS } from "../annotations";
@@ -24,11 +26,12 @@ import {
   sendCaseMessage,
   sendPrivacyRequest,
 } from "../../main/services/gdprActions";
-import { getRequestContact } from "../../main/services/vendors";
+import { resolveActionVendors } from "../../main/services/vendorIds";
 import { withCredentialAccount } from "../../main/credentials";
 import {
   OUTBOUND_EMAIL_UNAVAILABLE_REASON,
   requestOutboundEmailApproval,
+  createApprovals,
   UserInputRequired,
 } from "../elicitation";
 import {
@@ -52,7 +55,7 @@ const caseSummarySchema = z.object({
   companyDomain: z.string().optional(),
   requestType: z.enum(["access", "deletion"]),
   status: z.enum(["active", "closed"]),
-  outcome: z.enum(["resolved", "escalated", "delivery_failed"]).optional(),
+  outcome: z.enum(CASE_OUTCOMES).optional(),
   recipientEmail: z.string().optional(),
   openedAt: z.number().nonnegative(),
   closedAt: z.number().nonnegative().optional(),
@@ -77,7 +80,7 @@ const searchCasesInputSchema = z.object({
 function mapCaseSummary(item: ReturnType<typeof queryGdprCases>[number]) {
   return {
     id: mailboxReference(item.id),
-    companyKey: mailboxReference(item.vendorDomain ?? String(item.vendorId)),
+    companyKey: mailboxReference(companyKey({ root_domain: item.vendorDomain })),
     companyName: item.vendorName,
     companyDomain: item.vendorDomain,
     requestType: item.requestType,
@@ -93,6 +96,7 @@ function mapCaseSummary(item: ReturnType<typeof queryGdprCases>[number]) {
 }
 
 export function registerCaseTools(server: McpServer, includeWrites: boolean): void {
+  const approvals = createApprovals();
   server.registerTool(
     "search_cases",
     {
@@ -254,9 +258,9 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
         language: z.enum(languageValues).optional()
           .describe("Optional request language. Paperweight otherwise uses the same domain-based default as the App."),
         sentMessageId: z.string().trim().min(1).max(500).optional()
-          .describe("If a previous send succeeded but recording failed, pass the returned messageId to record the case without sending again."),
+          .describe("If a previous send succeeded but recording failed, pass the returned messageId or recoveryId within 15 minutes to record the case without sending again."),
         recordOnly: z.boolean().optional()
-          .describe("If a previous send succeeded but recording failed, set true to record the case without sending again. Use this when the provider did not return a message ID."),
+          .describe("Record only. Requires sentMessageId set to the returned messageId or recoveryId."),
       }),
       outputSchema: z.object({
         mailbox: z.string(),
@@ -274,51 +278,56 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
         ]),
         caseId: z.string().optional(),
         messageId: z.string().optional(),
+        recoveryId: z.string().optional(),
         reason: z.string().optional(),
       }),
     },
     async ({ mailbox: requestedMailbox, key, requestType, recipientEmail, accountIdentifier, language, sentMessageId, recordOnly }, context) => {
+      const approve = approvals(context);
       if (!(await hasWriteAccess())) return await writeAccessError();
       try {
         requireSelectedMailbox(requestedMailbox);
         const companyReference = parseMailboxReference(key);
-        const { companyKey, result } = await withSelectedMailboxAction(
+        const { companyKey: resolvedKey, result } = await withSelectedMailboxAction(
           async (selectedMailbox) => {
-            const detail = getRequestContact(companyReference);
+            const [vendor] = resolveActionVendors([companyReference]);
             const selectedResult = await withCredentialAccount(
               selectedMailbox,
               () => sendPrivacyRequest(
                 {
-                  vendorId: detail.vendor.id, companyKey: companyReference, requestType,
+                  vendorId: vendor.id, companyKey: companyReference, requestType,
                   recipient: recipientEmail, reference: accountIdentifier, language, sentMessageId, recordOnly,
                 },
                 selectedMailbox,
                 recordOnly || sentMessageId
                   ? undefined
                   : async (approval) => requestOutboundEmailApproval(
-                    context,
-                    `Send a ${approval.action} request to ${approval.companyName} at ${approval.recipient}?`,
+                    approve, [requestedMailbox, selectedMailbox, key, vendor.id, approval],
+                    `From ${selectedMailbox}: send ${approval.action === "access" ? "an access" : "a deletion"} request to ${approval.companyName} at ${approval.recipient}?`
+                      + (approval.reference ? " Includes account reference." : "")
+                      + (approval.phoneSuffix ? " Includes last three phone digits." : ""),
                   ),
               ),
             );
             return {
-              companyKey: detail.vendor.company_slug
-                ?? detail.vendor.root_domain
-                ?? String(detail.vendor.id),
+              companyKey: companyKey(vendor),
               result: selectedResult,
             };
           },
         );
         const response = {
           mailbox: requestedMailbox,
-          companyKey: mailboxReference(companyKey, requestedMailbox),
+          companyKey: mailboxReference(resolvedKey, requestedMailbox),
           requestType,
           status: result.status,
           caseId: result.caseId
             ? mailboxReference(result.caseId, requestedMailbox)
             : undefined,
           messageId: result.messageId,
-          reason: result.status === "approval_unavailable"
+          recoveryId: result.recoveryId,
+          reason: result.status === "failed" && (recordOnly || sentMessageId)
+            ? "Original request unavailable. Check Sent and cases. Do not resend."
+            : result.status === "approval_unavailable"
             ? OUTBOUND_EMAIL_UNAVAILABLE_REASON
             : undefined,
         };
@@ -351,9 +360,9 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
         id: z.string().describe("An opaque case ref returned by search_cases."),
         action: z.enum(["reminder", "followup"]),
         recordOnly: z.boolean().optional()
-          .describe("If a previous send succeeded but recording failed, set true to record the event without sending again."),
+          .describe("Record only. Requires sentMessageId set to the returned messageId or recoveryId."),
         sentMessageId: z.string().trim().min(1).max(500).optional()
-          .describe("If a previous send succeeded but recording failed, pass the returned messageId to record the event without sending again."),
+          .describe("If a previous send succeeded but recording failed, pass the returned messageId or recoveryId within 15 minutes to record the event without sending again."),
       }),
       outputSchema: z.object({
         mailbox: z.string(),
@@ -363,16 +372,19 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
           "sent",
           "failed",
           "sent_event_failed",
+          "recipient_mismatch",
           "not_available",
           "declined",
           "cancelled",
           "approval_unavailable",
         ]),
         messageId: z.string().optional(),
+        recoveryId: z.string().optional(),
         reason: z.string().optional(),
       }),
     },
     async ({ mailbox: requestedMailbox, id, action, recordOnly, sentMessageId }, context) => {
+      const approve = approvals(context);
       if (!(await hasWriteAccess())) return await writeAccessError();
       try {
         requireSelectedMailbox(requestedMailbox);
@@ -388,8 +400,8 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
                 recordOnly || sentMessageId
                   ? undefined
                   : async (approval) => requestOutboundEmailApproval(
-                    context,
-                    `Send a ${approval.action === "followup" ? "follow-up" : approval.action} to ${approval.companyName} at ${approval.recipient}?`,
+                    approve, [requestedMailbox, selectedMailbox, id, approval],
+                    `From ${selectedMailbox}: send a ${approval.action === "followup" ? "follow-up" : approval.action} to ${approval.companyName} at ${approval.recipient}?`,
                   ),
                 recordOnly,
                 sentMessageId,
@@ -402,7 +414,12 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
           action,
           status: result.status,
           messageId: result.messageId,
-          reason: result.status === "approval_unavailable"
+          recoveryId: result.recoveryId,
+          reason: result.status === "failed" && (recordOnly || sentMessageId)
+            ? "Original message unavailable. Check Sent and cases. Do not resend."
+            : result.status === "recipient_mismatch"
+            ? "Recipient does not match the current company. Review the case in Paperweight."
+            : result.status === "approval_unavailable"
             ? OUTBOUND_EMAIL_UNAVAILABLE_REASON
             : undefined,
         };
@@ -434,21 +451,22 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
         mailbox: mailboxSchema,
         id: z.string().describe("An opaque case ref returned by search_cases."),
         action: z.enum(["close", "reopen", "escalate"]),
+        outcome: z.enum(["resolved", "dismissed"]).optional().describe("For close only. Defaults to resolved."),
       }),
       outputSchema: z.object({
         mailbox: z.string(),
         caseId: z.string(),
         status: z.enum(["active", "closed"]),
-        outcome: z.enum(["resolved", "escalated", "delivery_failed"]).optional(),
+        outcome: z.enum(CASE_OUTCOMES).optional(),
       }),
     },
-    async ({ mailbox, id, action }) => {
+    async ({ mailbox, id, action, outcome }) => {
       if (!(await hasWriteAccess())) return await writeAccessError();
       try {
         requireSelectedMailbox(mailbox);
         const caseId = parseMailboxNumberReference(id);
         if (!getGdprCaseById(caseId)) throw new Error("Case not found");
-        if (action === "close") closeGdprCase(caseId);
+        if (action === "close") closeGdprCase(caseId, outcome);
         else if (action === "reopen") reopenGdprCase(caseId);
         else escalateGdprCase(caseId);
         const detail = getGdprCaseById(caseId);

@@ -538,7 +538,7 @@ export function getPiiValueCompanies(
   return getDb()
     .prepare(
       `WITH matches AS (
-         SELECT COALESCE(v.company_slug, v.root_domain) AS groupKey,
+         SELECT v.root_domain AS groupKey,
                 MIN(v.name) OVER company AS name,
                 MAX(contact.last_contact) OVER company AS lastSeen,
                 m.id AS sourceMessageId,

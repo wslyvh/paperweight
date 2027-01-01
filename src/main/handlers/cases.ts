@@ -36,7 +36,7 @@ export function registerCaseHandlers(): void {
     return requestDefaults(id, key, type, mailbox);
   });
 
-  handle(IPC.sendPrivacyRequest, (_e, request: PrivacyRequest, recovery?: { messageId?: string }) => {
+  handle(IPC.sendPrivacyRequest, (_e, request: PrivacyRequest, recovery?: { messageId?: string; recoveryId?: string }) => {
     const mailbox = getActiveEmail();
     if (!mailbox) throw new Error("No mailbox");
     if (!request || !Number.isInteger(request.vendorId) || !isRequestType(request.requestType)
@@ -45,11 +45,12 @@ export function registerCaseHandlers(): void {
       || !isString(request.language) || !isString(request.userName)
       || (request.reference !== undefined && !isString(request.reference))
       || (request.phoneSuffix !== undefined && (!isString(request.phoneSuffix) || !/^\d{3}$/.test(request.phoneSuffix)))
+      || (recovery?.recoveryId !== undefined && !isString(recovery.recoveryId))
       || (recovery?.messageId !== undefined && !isString(recovery.messageId))) {
       throw new Error("Invalid privacy request");
     }
     return sendPrivacyRequest(
-      { ...request, recordOnly: !!recovery, sentMessageId: recovery?.messageId },
+      { ...request, recordOnly: !!recovery, sentMessageId: recovery?.messageId ?? recovery?.recoveryId },
       mailbox, recovery ? undefined : async () => "confirmed",
     );
   });
@@ -88,7 +89,10 @@ export function registerCaseHandlers(): void {
       queryGdprCases(filter),
   );
 
-  handle(IPC.closeGdprCase, (_e, id: number) => closeGdprCase(id));
+  handle(IPC.closeGdprCase, (_e, id: number, outcome: unknown = "resolved") => {
+    if (outcome !== "resolved" && outcome !== "dismissed") throw new Error("Invalid case outcome");
+    closeGdprCase(id, outcome);
+  });
 
   handle(IPC.reopenGdprCase, (_e, id: number) => reopenGdprCase(id));
 

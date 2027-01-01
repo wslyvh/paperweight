@@ -537,10 +537,12 @@ async function proveOverviewRead(): Promise<void> {
     throw new Error(`Unexpected MCP tools: ${toolNames.join(",")}`);
   }
   const writeToolNames = new Set([
+    "bulk_mail",
     "classify_personal_data",
     "report_company_spam",
     "send_case_message",
     "send_privacy_request",
+    "send_bulk_privacy_requests",
     "set_case_message_link",
     "set_company_account_email",
     "set_company_reviewed",
@@ -975,13 +977,15 @@ async function proveOverviewRead(): Promise<void> {
   }
   saveGlobalSetting("agentMaskPersonalData", true);
 
+  const singleMailCalls = ["unsubscribe_company", "trash_company_messages", "report_company_spam"]
+    .map(name => ({ name, arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey } }));
   const writeCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [
-    { name: "unsubscribe_company", arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey } },
+    ...singleMailCalls,
     { name: "set_company_reviewed", arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey, reviewed: true } },
     { name: "set_company_account_email", arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey, email: "alias@example.test" } },
     { name: "set_whitelist_entry", arguments: { mailbox: primaryMailboxKey, value: "blocked-write.test", whitelisted: true } },
-    { name: "trash_company_messages", arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey, scope: "marketing" } },
-    { name: "report_company_spam", arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey } },
+    { name: "bulk_mail", arguments: { mailbox: primaryMailboxKey, keys: [primaryCompanyKey], action: "trash" } },
+    { name: "send_bulk_privacy_requests", arguments: { mailbox: primaryMailboxKey, keys: [primaryCompanyKey], requestType: "access" } },
     { name: "send_privacy_request", arguments: { mailbox: primaryMailboxKey, key: primaryCompanyKey, requestType: "access" } },
     { name: "send_case_message", arguments: { mailbox: primaryMailboxKey, id: caseId, action: "reminder" } },
     { name: "update_case_status", arguments: { mailbox: primaryMailboxKey, id: caseId, action: "close" } },
@@ -1012,8 +1016,8 @@ async function proveOverviewRead(): Promise<void> {
 
   const actionList = await request(requestId++, "tools/list", {});
   const actionTools = actionList.result?.tools;
-  if (!Array.isArray(actionTools) || actionTools.length !== 24) {
-    throw new Error("Read & write MCP did not expose exactly twenty-four tools");
+  if (!Array.isArray(actionTools) || actionTools.length !== toolNames.length + writeToolNames.size) {
+    throw new Error("Unexpected number of read & write MCP tools");
   }
   const actionToolNames = new Set(
     actionTools.map((tool) => (tool as { name?: string }).name),
@@ -1021,6 +1025,14 @@ async function proveOverviewRead(): Promise<void> {
   for (const writeToolName of writeToolNames) {
     if (!actionToolNames.has(writeToolName)) {
       throw new Error(`Read & write MCP omitted ${writeToolName}`);
+    }
+  }
+
+  for (const call of singleMailCalls) {
+    const { result } = await request(requestId++, "tools/call", call);
+    const content = result?.structuredContent as { status?: string } | undefined;
+    if (result?.isError !== true || content?.status !== "unavailable") {
+      throw new Error(`${call.name} did not fail closed without elicitation`);
     }
   }
 

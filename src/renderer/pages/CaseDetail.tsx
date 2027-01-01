@@ -303,6 +303,7 @@ export default function CaseDetail() {
   const [sendAction, setSendAction] = useState<"reminder" | "followup" | null>(null);
   const [pendingCaseRecord, setPendingCaseRecord] = useState<CaseMessageRecovery>();
   const [closeOpen, setCloseOpen] = useState(false);
+  const [closeOutcome, setCloseOutcome] = useState<"resolved" | "dismissed">("resolved");
   const [alsoRequestDeletion, setAlsoRequestDeletion] = useState(false);
   const [escalateOpen, setEscalateOpen] = useState(false);
   // One error channel for whichever modal is open (only one is ever open at a time).
@@ -431,23 +432,23 @@ export default function CaseDetail() {
         recovering,
         recovering ? pendingCaseRecord.messageId : undefined,
       );
-      if (result.status === "failed") {
-        setModalError("Could not send the email.");
-        return;
-      }
       if (result.status === "sent_event_failed") {
         setPendingCaseRecord({
           caseId: id,
           action: sendAction,
-          messageId: result.messageId,
+          messageId: result.messageId ?? result.recoveryId,
         });
         setModalError(
           "The email was sent, but recording it on the case failed. Don't resend.",
         );
         return;
       }
+      if (result.status === "recipient_mismatch") {
+        setModalError("Recipient does not match this company. Close the case as Dismissed before starting a new request.");
+        return;
+      }
       if (result.status !== "sent") {
-        setModalError("Could not send the email.");
+        setModalError(recovering ? "Already sent. Check Sent and case history. Do not resend." : "Could not send the email.");
         return;
       }
       const label = sendAction === "reminder" ? "Reminder sent" : "Follow-up sent";
@@ -467,9 +468,9 @@ export default function CaseDetail() {
     setActionLoading(true);
     setModalError(undefined);
     try {
-      await window.api.closeGdprCase(id);
+      await window.api.closeGdprCase(id, retry ? undefined : closeOutcome);
       setCloseOpen(false);
-      if ((retry || alsoRequestDeletion) && vendorDomain) {
+      if ((retry || (closeOutcome === "resolved" && alsoRequestDeletion)) && vendorDomain) {
         navigate(`/accounts/${encodeURIComponent(vendorDomain)}`, { state: { openDataTab: true, retryType: retry ? requestType : undefined } });
         return;
       }
@@ -540,7 +541,7 @@ export default function CaseDetail() {
           {isActive && (
             <button
               className="btn btn-sm btn-neutral"
-              onClick={() => { setAlsoRequestDeletion(false); setModalError(undefined); setCloseOpen(true); }}
+              onClick={() => { setCloseOutcome("resolved"); setAlsoRequestDeletion(false); setModalError(undefined); setCloseOpen(true); }}
             >
               Close case
             </button>
@@ -763,13 +764,23 @@ export default function CaseDetail() {
           title="Close case"
           confirmLabel="Close case"
           confirmVariant="primary"
-          onConfirm={handleClose}
+          onConfirm={() => handleClose()}
           onCancel={() => { if (!actionLoading) setCloseOpen(false); }}
           loading={actionLoading}
           error={modalError}
         >
           <p>Close this case? You can reopen it later if you need to.</p>
-          {!caseDetail.deliveryFailed && requestType === "access" && (
+          {!caseDetail.deliveryFailed && (
+            <label className="flex items-center gap-3 mt-4">
+              Outcome
+              <select className="select select-bordered select-sm" value={closeOutcome}
+                onChange={e => setCloseOutcome(e.target.value === "dismissed" ? "dismissed" : "resolved")}>
+                <option value="resolved">Resolved</option>
+                <option value="dismissed">Dismissed</option>
+              </select>
+            </label>
+          )}
+          {!caseDetail.deliveryFailed && closeOutcome === "resolved" && requestType === "access" && (
             <label className="flex items-center gap-2 cursor-pointer mt-4">
               <input
                 type="checkbox"
