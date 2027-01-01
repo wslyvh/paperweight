@@ -35,7 +35,11 @@ async function main() {
       // Headless Linux has no tray host, so closing there quits instead.
       if (process.platform !== "linux") assert.ok(hasTray, "The system tray must be available");
       if (hasTray) {
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+        await app.evaluate(({ BrowserWindow }) => new Promise<void>((resolve) => {
+          const win = BrowserWindow.getAllWindows()[0];
+          win.once("hide", () => resolve());
+          win.close();
+        }));
         assert.deepEqual(await visible(), [false], "Closing the window must hide it");
         await app.evaluate(({ app }) => { app.emit("second-instance"); });
         assert.deepEqual(await visible(), [true], "Launching again must show the hidden window");

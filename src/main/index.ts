@@ -7,9 +7,8 @@ import { autoUpdater } from "electron-updater";
 import { registerIpcHandlers } from "./ipc";
 import { onSyncStatusChange, startAllSyncs, startPendingAnalysis } from "./sync-manager";
 import { createTray, updateTrayStatus } from "./tray";
-import { hasTrayHost } from "./trayHost";
 import { startUpdateChecks } from "./updateChecks";
-import { hideOnClose, initWindowLifecycle, quitsAfterLastWindow, setTrayAvailable, showWindow } from "./windowLifecycle";
+import { configureWindow, initWindowLifecycle, quitsAfterLastWindow, showWindow } from "./windowLifecycle";
 import { APP_CONFIG } from "@shared/config";
 import { wasLaunchedAsHidden } from "./services/autoLaunch";
 import { hasValidLicense } from "./services/settings";
@@ -28,7 +27,6 @@ import { runMigrations } from "./migrations";
 import { IPC } from "@shared/ipc";
 import type { UpdateInfo } from "@shared/ipc";
 
-let startHidden = false;
 let hasTray = false;
 let lastUpdateInfo: UpdateInfo | null = null;
 const isMcpProcess = process.env.PAPERWEIGHT_MCP === "1";
@@ -78,10 +76,9 @@ function readCloseToTray(): boolean | undefined {
 }
 
 function openWindow(): void {
-  startHidden = false;
   const window = BrowserWindow.getAllWindows()[0];
   if (window) showWindow(window);
-  else createWindow();
+  else void createWindow();
 }
 
 function startTray(): boolean {
@@ -95,12 +92,7 @@ function startTray(): boolean {
   }
 }
 
-// A Linux tray host can start after the app, or stop while it runs.
-async function refreshTrayAvailability(): Promise<void> {
-  setTrayAvailable(await hasTrayHost());
-}
-
-function createWindow(): BrowserWindow {
+async function createWindow(startHidden = false): Promise<void> {
   const win = new BrowserWindow({
     width: 1024,
     height: 768,
@@ -117,14 +109,8 @@ function createWindow(): BrowserWindow {
     },
   });
 
-  hideOnClose(win);
-  if (hasTray) win.on("focus", () => void refreshTrayAvailability());
-
-  win.on("ready-to-show", () => {
-    if (!startHidden) {
-      win.show();
-    }
-  });
+  await configureWindow(win, { hasTray, startHidden });
+  if (win.isDestroyed()) return;
 
   win.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url);
@@ -136,8 +122,6 @@ function createWindow(): BrowserWindow {
   } else {
     win.loadFile(join(__dirname, "../renderer/index.html"));
   }
-
-  return win;
 }
 
 async function startMcpMode(): Promise<void> {
@@ -226,10 +210,7 @@ app.whenReady().then(async () => {
 
   initWindowLifecycle(readCloseToTray);
   hasTray = startTray();
-  if (hasTray) void refreshTrayAvailability();
-  startHidden = hasTray && wasLaunchedAsHidden(storageState === "ready" && !!getGlobalSetting("launchMinimized"));
-
-  createWindow();
+  await createWindow(wasLaunchedAsHidden(storageState === "ready" && !!getGlobalSetting("launchMinimized")));
   appLog.info("Window created");
 
   const emitUpdateDownloaded = (latest: string) => {
