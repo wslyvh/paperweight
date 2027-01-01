@@ -6,7 +6,7 @@ import { registerBulkMail } from "./bulkMail";
 
 const db = new Database(":memory:");
 db.exec(`CREATE TABLE vendors(id INTEGER PRIMARY KEY, root_domain TEXT UNIQUE);
-  INSERT INTO vendors VALUES (1, 'a.test'), (2, 'b.test')`);
+  INSERT INTO vendors VALUES (1, 'a.test'), (2, 'b.test'), (3, 'co.id')`);
 afterAll(() => db.close());
 
 vi.mock("../../main/db", () => ({ getDb: () => db }));
@@ -82,7 +82,7 @@ it("rejects expired or declined approval", async () => {
   expect(runBulkMail).not.toHaveBeenCalled();
 });
 
-it.each(["box:missing.test", "other:a.test"])("rejects an unavailable company before approval: %s", async key => {
+it.each(["box:missing.test", "other:a.test", "box:co.id"])("rejects an unavailable company before approval: %s", async key => {
   expect((await call({ keys: [key] })).isError).toBe(true);
   expect(runBulkMail).not.toHaveBeenCalled();
 });

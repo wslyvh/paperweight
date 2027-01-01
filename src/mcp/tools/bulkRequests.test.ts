@@ -17,7 +17,8 @@ afterAll(() => db.close());
 vi.mock("../../main/db", () => ({ getDb: () => db }));
 vi.mock("../../main/services/gdprActions", () => ({
   requestDefaults: (vendorId: number, companyKey: string, requestType: string) => ({ active: false,
-    request: { vendorId, companyKey, requestType, requester: "me@example.test", recipient: `privacy@${companyKey}` } }),
+    request: { vendorId, companyKey, requestType, requester: "me@example.test", recipient: `privacy@${companyKey}`,
+      ...(vendorId === 1 ? { reference: "REF-4821" } : { phoneSuffix: "654" }) } }),
   sendPrivacyRequest: vi.fn(async () => ({ status: "sent", caseId: 42 })),
 }));
 
@@ -27,6 +28,21 @@ const call = registerTool.mock.calls[0][2];
 const input = { mailbox: "box", keys: ["box:a.test", "box:b.test"], requestType: "access" };
 const accept = (key: string) => ({ mcpReq: { inputResponses: { [key]: { action: "accept", content: { confirm: true } } } } });
 beforeEach(() => vi.clearAllMocks());
+
+it("discloses identifiers per recipient without exposing their values in the approval", async () => {
+  const preview = await call(input, { mcpReq: {} });
+  const [key] = Object.keys(preview.inputRequests);
+  const message: string = preview.inputRequests[key].params.message;
+  const lines = message.split("\n");
+  const first = lines.find(line => line.includes("privacy@a.test"));
+  const second = lines.find(line => line.includes("privacy@b.test"));
+  expect(first).toContain("Includes account reference.");
+  expect(first).not.toContain("phone");
+  expect(second).toContain("Includes last three phone digits.");
+  expect(second).not.toContain("reference");
+  expect(message).not.toMatch(/REF-4821|654/);
+  expect(sendPrivacyRequest).not.toHaveBeenCalled();
+});
 
 it("keeps old-account warnings and rejects approval if a company is renamed", async () => {
   const preview = await call(input, { mcpReq: {} });

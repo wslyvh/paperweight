@@ -3,6 +3,7 @@ import type { Message, MessageDetail, MessageType, UnsubscribeEntry } from "@sha
 import { BODY_PREVIEW_LENGTH } from "@shared/types";
 import type { EmailMessage } from "../providers/types";
 import { actionableListMailSql } from "./messageVocabulary";
+import { canTargetVendors } from "./vendorIds";
 
 export function insertActionLog(
   vendorId: number,
@@ -234,6 +235,7 @@ export function getVendorIdsByMessageIds(ids: string[]): number[] {
 }
 
 export function markListUnsubscribed(vendorId: number, url: string): void {
+  if (!canTargetVendors([vendorId])) return;
   const d = getDb();
   const rows = d.prepare(
     `SELECT COUNT(*) as count FROM messages
@@ -273,6 +275,7 @@ export function getMessageIdsByVendor(vendorId: number, types?: MessageType[]): 
 }
 
 export function getAllUnsubscribeMethodsForVendor(vendorId: number): UnsubscribeEntry[] {
+  if (!canTargetVendors([vendorId])) return [];
   const d = getDb();
   const rows = d
     .prepare(

@@ -30,6 +30,7 @@ import { resolveActionVendors } from "../../main/services/vendorIds";
 import { withCredentialAccount } from "../../main/credentials";
 import {
   OUTBOUND_EMAIL_UNAVAILABLE_REASON,
+  requestIdentifierNotice,
   requestOutboundEmailApproval,
   createApprovals,
   UserInputRequired,
@@ -303,9 +304,10 @@ export function registerCaseTools(server: McpServer, includeWrites: boolean): vo
                   ? undefined
                   : async (approval) => requestOutboundEmailApproval(
                     approve, [requestedMailbox, selectedMailbox, key, vendor.id, approval],
-                    `From ${selectedMailbox}: send ${approval.action === "access" ? "an access" : "a deletion"} request to ${approval.companyName} at ${approval.recipient}?`
-                      + (approval.reference ? " Includes account reference." : "")
-                      + (approval.phoneSuffix ? " Includes last three phone digits." : ""),
+                    [
+                      `From ${selectedMailbox}: send ${approval.action === "access" ? "an access" : "a deletion"} request to ${approval.companyName} at ${approval.recipient}?`,
+                      requestIdentifierNotice(approval),
+                    ].filter(Boolean).join(" "),
                   ),
               ),
             );

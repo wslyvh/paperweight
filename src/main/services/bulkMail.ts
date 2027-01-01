@@ -2,7 +2,7 @@ import { MARKETING_ACTION_TYPES } from "@shared/types";
 import { isUnsubscribeEntry, unsubscribeMethod } from "@shared/unsubscribe";
 import { spamVendorMessages, trashVendorMessages } from "./account";
 import { automaticTarget, unsubscribeVendor } from "./unsubscribe";
-import { hasAllVendorIds } from "./vendorIds";
+import { canTargetVendors, INVALID_MAIL_TARGET } from "./vendorIds";
 
 export const BULK_MAIL_ACTIONS = ["unsubscribe", "spam", "trash"] as const;
 export const MAX_BULK_MAIL = 50;
@@ -29,6 +29,7 @@ function validateBulkMail(selection: unknown, action: unknown, trashAlso: unknow
 export function prepareBulkMail(selection: unknown, action: unknown, trashAlso: unknown) {
   const batch = validateBulkMail(selection, action, trashAlso);
   if (!batch.ids) return batch;
+  if (!canTargetVendors(batch.ids)) return { error: INVALID_MAIL_TARGET };
   const targets = batch.action === "unsubscribe" ? batch.ids.map(automaticTarget) : undefined;
   return { ...batch, targets };
 }
@@ -58,7 +59,7 @@ export async function runBulkMail(
       throttle = false;
     }
     try { await checkMailbox(); } catch { break; }
-    if (index === 0 && !hasAllVendorIds(ids)) throw new Error(INVALID_SELECTION);
+    if (index === 0 && !canTargetVendors(ids)) throw new Error(INVALID_MAIL_TARGET);
     onProgress?.(index + 1);
     row.status = "failed";
     try {

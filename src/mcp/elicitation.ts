@@ -8,6 +8,7 @@ import {
   type ServerContext,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { PrivacyRequest } from "../shared/types";
 
 type ApprovalResult =
   | "confirmed"
@@ -132,6 +133,15 @@ export function resolveUserConfirmation(
   } catch {
     return { kind: "unavailable" };
   }
+}
+
+export function requestIdentifierNotice(
+  { reference, phoneSuffix }: Pick<PrivacyRequest, "reference" | "phoneSuffix">,
+): string {
+  return [
+    reference && "Includes account reference.",
+    phoneSuffix && "Includes last three phone digits.",
+  ].filter(Boolean).join(" ");
 }
 
 export async function requestOutboundEmailApproval(

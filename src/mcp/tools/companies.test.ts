@@ -13,7 +13,7 @@ vi.mock("../../main/services/account", () => ({
 }));
 const db = new Database(":memory:");
 db.exec(`CREATE TABLE vendors(id INTEGER PRIMARY KEY, root_domain TEXT UNIQUE, name TEXT);
-  INSERT INTO vendors VALUES (7, 'news.test', 'News'), (8, 'other.test', 'Other')`);
+  INSERT INTO vendors VALUES (7, 'news.test', 'News'), (8, 'other.test', 'Other'), (10, 'github.io', 'Legacy')`);
 afterAll(() => db.close());
 vi.mock("../../main/db", () => ({ getDb: () => db }));
 vi.mock("../../main/services/vendors", () => ({}));
@@ -57,6 +57,17 @@ beforeEach(() => {
   methods.mockReturnValue([oneClick]);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each(["trash_company_messages", "report_company_spam", "unsubscribe_company"])(
+  "rejects %s on a shared domain before asking for approval", async name => {
+    const result = await call(name, { key: "box:github.io" });
+    expect(result.isError).toBe(true);
+    expect(result.inputRequests).toBeUndefined();
+    expect(methods).not.toHaveBeenCalled();
+    expect(trashVendorMessages).not.toHaveBeenCalled();
+    expect(spamVendorMessages).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["trash_company_messages", {}, "trash", "marketing", trashVendorMessages, [7, ["promotion"]]],

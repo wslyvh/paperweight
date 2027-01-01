@@ -6,7 +6,7 @@ import { resolveActionVendors } from "../../main/services/vendorIds";
 import { canAccountSend } from "../../shared/canAccountSend";
 import { prepareBatch, runBatch } from "../../shared/gdpr/batch";
 import { ancientAccountWarning } from "../../shared/gdpr/contact";
-import { OUTBOUND_EMAIL_UNAVAILABLE_REASON, createApprovals } from "../elicitation";
+import { OUTBOUND_EMAIL_UNAVAILABLE_REASON, createApprovals, requestIdentifierNotice } from "../elicitation";
 import { mailboxReference, parseMailboxReference } from "../identifiers";
 import { agentToolResult } from "../payload";
 import { hasWriteAccess, requireSelectedMailbox, withSelectedMailboxAction, writeAccessError } from "../runtime";
@@ -47,6 +47,7 @@ export function registerBulkRequests(server: McpServer) {
             ...ready.map(({ vendor, request }) => [
               `${vendor.root_domain} → ${request!.recipient}`,
               request!.requester !== email && `Account: ${request!.requester} (reveals your connected address)`,
+              requestIdentifierNotice(request!),
               ancientAccountWarning(vendor),
             ].filter(Boolean).join(" · ")),
           ].filter(Boolean).join("\n");

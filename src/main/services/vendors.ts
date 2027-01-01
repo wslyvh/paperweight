@@ -34,6 +34,7 @@ import { DEFAULT_CATEGORY, DEFAULT_RISK } from "@shared/types";
 import { dbLog } from "../utils/log";
 
 function toVendor(raw: Record<string, unknown>): Vendor {
+  const canUnsubscribe = typeof raw.root_domain === "string" && isVendorDomain(raw.root_domain);
   const accountEmail =
     typeof raw.account_email === "string" && raw.account_email.trim()
       ? raw.account_email.trim()
@@ -52,8 +53,8 @@ function toVendor(raw: Record<string, unknown>): Vendor {
     >),
     has_marketing: !!raw.has_marketing,
     has_account: !!raw.has_account,
-    has_rfc8058: !!raw.has_rfc8058,
-    has_mailto_unsub: !!raw.has_mailto_unsub,
+    has_rfc8058: canUnsubscribe && !!raw.has_rfc8058,
+    has_mailto_unsub: canUnsubscribe && !!raw.has_mailto_unsub,
     has_orders: !!raw.has_orders,
     hasNotablePii: !!raw.has_notable_pii,
     risk_level: ((raw.computed_risk ?? raw.risk_level) as RiskLevel | undefined),

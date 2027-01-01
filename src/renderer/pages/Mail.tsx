@@ -8,6 +8,7 @@ import type { Vendor, VendorQuery, UnsubscribeEntry } from "@shared/types";
 import { MARKETING_ACTION_TYPES } from "@shared/types";
 import { formatRelativeDate } from "@shared/formatting";
 import { selectUnsubscribe } from "@shared/unsubscribe";
+import { isVendorDomain } from "@shared/vendorDomain";
 import UnsubscribeModal from "../components/UnsubscribeModal";
 import { ArrowUpDown, BadgeCheck, BellOff, ChevronLeft, ChevronRight, Flag, SlidersHorizontal, Trash2 } from "lucide-react";
 import ActionModal from "../components/ActionModal";
@@ -903,6 +904,7 @@ export default function Mail() {
 
             {vendors.map((vendor) => {
               const isExpanded = expandedRows.has(vendor.id);
+              const sharedDomain = !isVendorDomain(vendor.root_domain);
               const messages = messagesCache.get(vendor.id);
               const displayName =
                 vendor.name || vendor.root_domain || "Unknown";
@@ -938,7 +940,7 @@ export default function Mail() {
                           type="checkbox"
                           className="checkbox checkbox-sm"
                           disabled
-                          title="Requires manual unsubscribe"
+                          title={sharedDomain ? "This group may include several companies" : "Requires manual unsubscribe"}
                         />
                       )}
 
@@ -954,6 +956,7 @@ export default function Mail() {
                         <span className="font-medium truncate">
                           {displayName}
                         </span>
+                        {sharedDomain && <span className="badge badge-sm shrink-0">Shared domain</span>}
                         {vendor.breachInfo && vendor.breachInfo.length > 0 && (
                           <span
                             className="shrink-0 leading-none"
@@ -987,6 +990,7 @@ export default function Mail() {
                         <button
                           className="btn btn-ghost btn-sm btn-square tooltip tooltip-top text-base-content/50 hover:bg-base-content/10 hover:text-base-content/80"
                           data-tip="Unsubscribe"
+                          disabled={sharedDomain}
                           onClick={(e) => handleUnsubscribeClick(e, vendor)}
                           aria-label="Unsubscribe"
                         >
@@ -995,6 +999,7 @@ export default function Mail() {
                         <button
                           className="btn btn-ghost btn-sm btn-square tooltip tooltip-top text-base-content/50 hover:bg-base-content/10 hover:text-base-content/80"
                           data-tip="Report spam"
+                          disabled={sharedDomain}
                           onClick={(e) => handleSpamClick(e, vendor)}
                           aria-label="Report spam"
                         >
@@ -1003,6 +1008,7 @@ export default function Mail() {
                         <button
                           className="btn btn-ghost btn-sm btn-square tooltip tooltip-top text-base-content/50 hover:bg-base-content/10 hover:text-base-content/80"
                           data-tip="Move to trash"
+                          disabled={sharedDomain}
                           onClick={(e) => handleTrashClick(e, vendor)}
                           aria-label="Move to trash"
                         >

@@ -28,6 +28,7 @@ import {
   insertActionLog,
 } from "./messages";
 import { updateVendorFlags, updateVendorStats } from "./vendors";
+import { canTargetVendors, INVALID_MAIL_TARGET } from "./vendorIds";
 import { createAccountDb, getDb, reconnectDb } from "../db";
 import { IPC } from "@shared/ipc";
 import { PERSONAL_DOMAINS } from "@paperweight/analysis/contracts";
@@ -384,6 +385,7 @@ async function bulkActionVendorMessages(
   types?: MessageType[],
 ): Promise<{ success: boolean; error?: string }> {
   await requirePro();
+  if (!canTargetVendors([vendorId])) return { success: false, error: INVALID_MAIL_TARGET };
   const label = actionType === "trashed" ? "trashVendorMessages" : "spamVendorMessages";
 
   const ids = getMessageIdsByVendor(vendorId, types);

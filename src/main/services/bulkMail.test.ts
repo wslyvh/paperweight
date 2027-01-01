@@ -5,8 +5,9 @@ import { automaticTarget, unsubscribeVendor } from "./unsubscribe";
 import { prepareBulkMail, runBulkMail } from "./bulkMail";
 
 const db = new Database(":memory:");
-db.exec("CREATE TABLE vendors(id INTEGER PRIMARY KEY)");
-for (let id = 1; id <= 51; id++) db.prepare("INSERT INTO vendors VALUES (?)").run(id);
+db.exec("CREATE TABLE vendors(id INTEGER PRIMARY KEY, root_domain TEXT)");
+for (let id = 1; id <= 51; id++) db.prepare("INSERT INTO vendors VALUES (?, ?)").run(id, `shop${id}.test`);
+db.exec("INSERT INTO vendors VALUES (52, 'co.id')");
 afterAll(() => db.close());
 vi.mock("../db", () => ({ getDb: () => db }));
 vi.mock("./account", () => ({ spamVendorMessages: vi.fn(), trashVendorMessages: vi.fn() }));
@@ -29,7 +30,17 @@ it("checks the entire selection after the initial mailbox guard resolves", async
   try {
     await expect(runBulkMail([1, 2], "spam", false, check)).rejects.toThrow();
     expect(spamVendorMessages).not.toHaveBeenCalled();
-  } finally { db.exec("INSERT INTO vendors VALUES (2)"); }
+  } finally { db.exec("INSERT INTO vendors VALUES (2, 'shop2.test')"); }
+});
+
+it.each(["trash", "spam", "unsubscribe"] as const)("rejects an entire %s batch with a legacy suffix group", async action => {
+  const ids = [1, 52];
+  expect(prepareBulkMail(ids, action, false)).toHaveProperty("error");
+  await expect(runBulkMail(ids, action, false, () => {}, undefined, [target, target])).rejects.toThrow();
+  expect(automaticTarget).not.toHaveBeenCalled();
+  expect(unsubscribeVendor).not.toHaveBeenCalled();
+  expect(trashVendorMessages).not.toHaveBeenCalled();
+  expect(spamVendorMessages).not.toHaveBeenCalled();
 });
 
 it("accepts up to 50 distinct current vendors and rejects malformed batches without effects", async () => {

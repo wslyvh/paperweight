@@ -1,5 +1,6 @@
 import { CASE_OUTCOMES } from "../../shared/types";
 import { companyKey } from "../../shared/companyKey";
+import { isVendorDomain } from "../../shared/vendorDomain";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { FINDING_TYPES } from "@paperweight/analysis/contracts";
@@ -20,7 +21,7 @@ import {
   removeWhitelistEntry,
 } from "../../main/services/settings";
 import { unsubscribeVendor } from "../../main/services/unsubscribe";
-import { resolveActionVendors } from "../../main/services/vendorIds";
+import { INVALID_MAIL_TARGET, resolveActionVendors } from "../../main/services/vendorIds";
 import {
   getVendorDetail,
   queryVendors,
@@ -420,6 +421,7 @@ export function registerCompanyTools(server: McpServer, includeWrites: boolean):
       requireSelectedMailbox(mailbox);
       const [vendor] = resolveActionVendors([parseMailboxReference(key)]);
       const domain = companyKey(vendor);
+      if (!isVendorDomain(domain)) return agentToolResult({ reason: INVALID_MAIL_TARGET }, true);
       return await withSelectedMailboxAction(async email => {
         const target = action === "unsubscribe"
           ? selectUnsubscribe(getAllUnsubscribeMethodsForVendor(vendor.id)) : undefined;

@@ -1,10 +1,14 @@
 import type { Vendor } from "@shared/types";
+import { isVendorDomain } from "@shared/vendorDomain";
 import { getDb } from "../db";
 
-export function hasAllVendorIds(ids: number[]): boolean {
-  const count = getDb().prepare("SELECT count(*) FROM vendors WHERE id IN (SELECT value FROM json_each(?))")
-    .pluck().get(JSON.stringify(ids));
-  return count === ids.length;
+export const INVALID_MAIL_TARGET = "A selected group is missing or may contain mail from multiple companies.";
+
+// Older mailboxes may group unrelated companies under one suffix, e.g. co.id.
+export function canTargetVendors(ids: number[]): boolean {
+  const domains = getDb().prepare("SELECT root_domain FROM vendors WHERE id IN (SELECT value FROM json_each(?))")
+    .pluck().all(JSON.stringify(ids)) as string[];
+  return domains.length === ids.length && domains.every(isVendorDomain);
 }
 
 export function resolveVendorIds(domains: string[]): (number | null)[] {

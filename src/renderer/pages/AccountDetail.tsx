@@ -28,6 +28,7 @@ import {
 } from "@shared/gdpr/contact";
 import { RISK_CATEGORIES, RISK_LEVELS } from "@shared/vendor-risk";
 import { getRootDomain, parseMailto } from "@shared/utils";
+import { isVendorDomain } from "@shared/vendorDomain";
 import { selectUnsubscribe, unsubscribeMethod } from "@shared/unsubscribe";
 import UnsubscribeModal from "../components/UnsubscribeModal";
 import {
@@ -661,8 +662,9 @@ export default function AccountDetail() {
   const isAncientAccount = !!ancientWarning;
   const isStaleAccount = !!(vendor.last_seen && vendor.last_seen < twoYearsAgo && !isAncientAccount && totalCount >= 5);
   const allEmailsAreMarketing = bulkCount > 0 && bulkCount === totalCount;
-  const showDeleteMarketing = allEmailsAreMarketing;
-  const showDeleteAll = totalCount > 0 && !allEmailsAreMarketing;
+  const canManageMail = isVendorDomain(vendor.root_domain);
+  const showDeleteMarketing = canManageMail && allEmailsAreMarketing;
+  const showDeleteAll = canManageMail && totalCount > 0 && !allEmailsAreMarketing;
 
   const actionItems: string[] = [
     ...(anyLikelyAffected ? ["breachReview", "breachAccess", "breachDeletion"] : []),
@@ -1170,7 +1172,9 @@ export default function AccountDetail() {
         {/* Actions tab */}
         <div className={`tab-content mt-2 rounded-box bg-base-100/50 w-full px-4 py-3 ${activeTab === "actions" ? "!block" : ""}`}>
           {actionItems.length === 0 ? (
-            <p className="text-base-content/50 text-sm">No recommended actions for this company.</p>
+            <p className="text-base-content/50 text-sm">
+              {canManageMail ? "No recommended actions for this company." : "This group may include several companies. Manage these messages in your mailbox."}
+            </p>
           ) : (
             <div>
               {/* Contextual recommendation blurb */}
