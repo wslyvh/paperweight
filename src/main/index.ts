@@ -5,7 +5,11 @@ import { join } from "path";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import { autoUpdater } from "electron-updater";
 import { registerIpcHandlers } from "./ipc";
-import { startAllSyncs, startPendingAnalysis } from "./sync-manager";
+import { onSyncStatusChange, startAllSyncs, startPendingAnalysis } from "./sync-manager";
+import { createTray, updateTrayStatus } from "./tray";
+import { hasTrayHost } from "./trayHost";
+import { startUpdateChecks } from "./updateChecks";
+import { hideOnClose, initWindowLifecycle, quitsAfterLastWindow, setTrayAvailable, showWindow } from "./windowLifecycle";
 import { APP_CONFIG } from "@shared/config";
 import { wasLaunchedAsHidden } from "./services/autoLaunch";
 import { hasValidLicense } from "./services/settings";
@@ -25,6 +29,7 @@ import { IPC } from "@shared/ipc";
 import type { UpdateInfo } from "@shared/ipc";
 
 let startHidden = false;
+let hasTray = false;
 let lastUpdateInfo: UpdateInfo | null = null;
 const isMcpProcess = process.env.PAPERWEIGHT_MCP === "1";
 
@@ -42,7 +47,7 @@ if (seedUserDataDir || (isMcpProcess && mcpUserDataDir)) {
 if (!isMcpProcess && !app.requestSingleInstanceLock()) app.exit(0);
 app.on("second-instance", () => {
   const window = BrowserWindow.getAllWindows()[0];
-  if (window) { window.show(); window.focus(); }
+  if (window) showWindow(window);
 });
 
 function handleFatalError(err: Error, context: string): void {
@@ -64,6 +69,37 @@ process.on("unhandledRejection", (reason, _promise) => {
   handleFatalError(err, "unhandledRejection");
 });
 
+function iconPath(): string {
+  return is.dev ? join(app.getAppPath(), "build", "icon.png") : join(process.resourcesPath, "icon.png");
+}
+
+function readCloseToTray(): boolean | undefined {
+  return storageState === "ready" ? getGlobalSetting("closeToTray") !== false : undefined;
+}
+
+function openWindow(): void {
+  startHidden = false;
+  const window = BrowserWindow.getAllWindows()[0];
+  if (window) showWindow(window);
+  else createWindow();
+}
+
+function startTray(): boolean {
+  try {
+    createTray(iconPath(), { open: openWindow, quit: () => app.quit() });
+    onSyncStatusChange(updateTrayStatus);
+    return true;
+  } catch (error) {
+    appLog.warn("System tray unavailable:", error instanceof Error ? error.message : String(error));
+    return false;
+  }
+}
+
+// A Linux tray host can start after the app, or stop while it runs.
+async function refreshTrayAvailability(): Promise<void> {
+  setTrayAvailable(await hasTrayHost());
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1024,
@@ -71,6 +107,8 @@ function createWindow(): BrowserWindow {
     minWidth: 800,
     minHeight: 600,
     show: false,
+    // Windows and macOS take the icon from the app itself.
+    ...(process.platform === "linux" ? { icon: iconPath() } : {}),
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
       sandbox: true,
@@ -78,6 +116,9 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
     },
   });
+
+  hideOnClose(win);
+  if (hasTray) win.on("focus", () => void refreshTrayAvailability());
 
   win.on("ready-to-show", () => {
     if (!startHidden) {
@@ -183,16 +224,21 @@ app.whenReady().then(async () => {
     appLog.error("License validation failed:", err instanceof Error ? err.message : String(err));
   });
 
-  startHidden = wasLaunchedAsHidden(storageState === "ready" && !!getGlobalSetting("launchMinimized"));
+  initWindowLifecycle(readCloseToTray);
+  hasTray = startTray();
+  if (hasTray) void refreshTrayAvailability();
+  startHidden = hasTray && wasLaunchedAsHidden(storageState === "ready" && !!getGlobalSetting("launchMinimized"));
 
-  const win = createWindow();
+  createWindow();
   appLog.info("Window created");
 
   const emitUpdateDownloaded = (latest: string) => {
     const current = app.getVersion();
     const isMajor = latest.split(".")[0] !== current.split(".")[0];
     lastUpdateInfo = { latest, current, isMajor };
-    win.webContents.send(IPC.updateDownloaded, lastUpdateInfo);
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send(IPC.updateDownloaded, lastUpdateInfo);
+    }
   };
 
   if (!is.dev && !seedUserDataDir) {
@@ -204,18 +250,7 @@ app.whenReady().then(async () => {
     autoUpdater.on("update-downloaded", (info) => {
       emitUpdateDownloaded(info.version);
     });
-    // checkForUpdates resolves with a downloadPromise when autoDownload is on;
-    // that download is not awaited by checkForUpdates itself, so catch both.
-    autoUpdater
-      .checkForUpdates()
-      .then((result) => {
-        result?.downloadPromise?.catch((err) => {
-          appLog.warn("Auto-update download failed:", err);
-        });
-      })
-      .catch((err) => {
-        appLog.warn("Auto-update check failed:", err);
-      });
+    startUpdateChecks(autoUpdater);
   }
 
   if (seedUserDataDir) {
@@ -234,15 +269,11 @@ app.whenReady().then(async () => {
     }, 20 * 60 * 1000);
   }
 
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
-  });
+  app.on("activate", openWindow);
 });
 
 app.on("window-all-closed", () => {
-  if (!isMcpProcess && process.platform !== "darwin") {
+  if (!isMcpProcess && quitsAfterLastWindow()) {
     app.quit();
   }
 });

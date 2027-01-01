@@ -44,6 +44,10 @@
     ],
     "extraResources": [
       {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
+      {
         "from": "resources/companies.db",
         "to": "companies.db"
       },

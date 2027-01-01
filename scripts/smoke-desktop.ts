@@ -1,6 +1,7 @@
 import { emailToFileKey } from "../src/main/credentials";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -28,6 +29,18 @@ async function main() {
       assert.equal(resolve(await app.evaluate(({ app }) => app.getPath("userData"))), resolve(fresh));
       assert.equal(await app.evaluate(({ app }) => app.isPackaged), packaged);
       await page.getByRole("button", { name: "Connect with Google", exact: true }).waitFor();
+      // Closing hides the window and keeps the app running; withDesktop then proves it can still quit.
+      const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((win) => win.isVisible()));
+      const hasTray = await page.evaluate(() => window.api.getSettings().closeToTray !== undefined);
+      // Headless Linux has no tray host, so closing there quits instead.
+      if (process.platform !== "linux") assert.ok(hasTray, "The system tray must be available");
+      if (hasTray) {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+        assert.deepEqual(await visible(), [false], "Closing the window must hide it");
+        await app.evaluate(({ app }) => { app.emit("second-instance"); });
+        assert.deepEqual(await visible(), [true], "Launching again must show the hidden window");
+      }
+      assert.ok(existsSync(packaged ? join(appPaths().resources, "icon.png") : join(root, "build", "icon.png")));
       // Test-only unavailable OS storage: force initialization before onboarding.
       await app.evaluate(({ safeStorage }) => { safeStorage.isAsyncEncryptionAvailable = async () => false; });
       unlinkSync(join(fresh, "database-key.enc"));
@@ -130,6 +143,14 @@ async function main() {
         assert.equal((await page.evaluate(() => window.api.getLicenseStatus())).active, true);
         assert.equal(account.totalMessages, messageCount, "Restart changed indexed message count");
         assert.equal(await page.evaluate(() => window.api.getSettings().colorTheme), "silk");
+        if (kind === "stored") {
+          await page.evaluate(() => window.api.saveSettings({ closeToTray: false }));
+          const exited = once(app.process(), "exit", { signal: AbortSignal.timeout(10_000) });
+          // Close after this call returns: quitting inside it leaves the debugger holding the process.
+          await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0].close(), 100); });
+          const [code] = await exited;
+          assert.equal(code, 0, "Closing must quit when the tray option is off");
+        }
       });
       if (kind === "runtime") {
         writeFileSync(join(profile, "orphan.enc"), "synthetic orphan");

@@ -3,6 +3,7 @@ import { getLaunchSettings } from "./autoLaunch";
 import { getActiveEmail, listAccounts } from "../credentials";
 import { getGlobalSetting } from "./globalSettings";
 import { getSetting } from "./settings";
+import { isTrayAvailable } from "../windowLifecycle";
 
 /** App settings for the renderer. Safe to call before an account is registered. */
 export function buildAppSettings(): Settings {
@@ -20,5 +21,6 @@ export function buildAppSettings(): Settings {
         ? agentAccess
         : "off",
     agentMaskPersonalData: getGlobalSetting("agentMaskPersonalData") !== false,
+    closeToTray: isTrayAvailable() ? getGlobalSetting("closeToTray") !== false : undefined,
   };
 }

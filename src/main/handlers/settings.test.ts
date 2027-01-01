@@ -118,3 +118,20 @@ describe("AI Agent access settings", () => {
     expect(saveGlobal).toHaveBeenCalledWith("agentMaskPersonalData", false);
   });
 });
+
+describe("close button setting", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    registerSettingsHandlers();
+  });
+
+  it("saves whether closing keeps the app in the tray", async () => {
+    await saveSettingsHandler?.({}, { closeToTray: false });
+    expect(saveGlobal).toHaveBeenCalledWith("closeToTray", false);
+  });
+
+  it("rejects a value that is not a boolean", async () => {
+    await expect(saveSettingsHandler?.({}, { closeToTray: "no" })).rejects.toThrow("Invalid closeToTray");
+    expect(saveGlobal).not.toHaveBeenCalled();
+  });
+});

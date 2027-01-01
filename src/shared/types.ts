@@ -603,6 +603,7 @@ export interface Settings {
   providerType: string;
   autoLaunch?: boolean;
   launchMinimized?: boolean;
+  closeToTray?: boolean;
   userName?: string;
   colorTheme?: "dim" | "silk";
   agentAccess?: AgentAccess;
@@ -658,6 +659,8 @@ export interface ImapConfig {
     tls: boolean;
   };
 }
+
+export const ANALYZING_MESSAGE = "Analyzing messages";
 
 export interface SyncStatus {
   running: boolean;
