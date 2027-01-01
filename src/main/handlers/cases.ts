@@ -112,5 +112,5 @@ export function registerCaseHandlers(): void {
 
   handle(IPC.markGdprCaseViewed, (_e, caseId: number) => markGdprCaseViewed(caseId));
 
-  handle(IPC.getUnseenCaseReplyCount, () => getUnseenCaseReplyCount());
+  handle(IPC.getUnseenCaseReplyCount, () => getActiveEmail() ? getUnseenCaseReplyCount() : 0);
 }

@@ -144,6 +144,7 @@ async function main() {
           await page.getByRole("heading", { name: "Wipe all data?", exact: true }).waitFor();
           await page.getByRole("button", { name: "Wipe everything", exact: true }).click();
           await page.getByRole("heading", { name: "Get Started", exact: true }).waitFor();
+          assert.equal(await page.evaluate(() => window.api.getUnseenCaseReplyCount()), 0);
         });
         await withDesktop(profile, "factory-reset-reopen", async (app) => {
           const page = await app.firstWindow();
