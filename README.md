@@ -77,9 +77,14 @@ yarn build
 yarn dev:local
 ```
 
-The analysis engine has its own dependencies. The build prepares the company
-database and downloads public breach records from Have I Been Pwned. After
-setup, run `yarn dev:local` to reset and open the demo mailbox without credentials.
+The analysis engine has its own dependencies. The build downloads public
+breach records from Have I Been Pwned and builds the company database.
+After setup, run `yarn dev:local` to reset and open the demo mailbox without credentials.
+
+`yarn build:companies` downloads the [Paperweight company catalogue](https://www.paperweight.email/data/companies.json)
+and writes `resources/companies.db`. The catalogue combines
+[Datenanfragen](https://github.com/datenanfragen/data) and Paperweight records.
+The desktop app ships with this database and uses it offline.
 
 ### Connect your own mailbox
 

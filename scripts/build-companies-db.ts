@@ -1,62 +1,37 @@
-/**
- * Build resources/companies.db from data/datenanfragen and data/paperweight.
- *
- * Run manually: yarn build:companies
- *
- * Uses better-sqlite3 (cross-platform, no system sqlite3 CLI needed).
- */
-
+/** Bundle the website's company catalogue for offline use. */
 import Database from "better-sqlite3";
-import { extractDomains, mapCategories } from "./lib/companies.mjs";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  unlinkSync,
-} from "fs";
-import { join, resolve } from "path";
-import { fileURLToPath } from "url";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { APP_CONFIG } from "../src/shared/config";
 
-const __dirname = join(fileURLToPath(import.meta.url), "..");
-const ROOT = resolve(__dirname, "..");
-const COMPANIES_DIR = join(ROOT, "data", "datenanfragen");
-const PAPERWEIGHT_PATH = join(ROOT, "data", "paperweight", "paperweight.json");
-const OUT_PATH = join(ROOT, "resources", "companies.db");
+const CATALOGUE_URL = `${APP_CONFIG.WEBSITE}/data/companies.json`;
+const RESOURCES = join(import.meta.dirname, "../resources");
 
-interface CompanyJson {
-  slug: string;
-  name: string;
-  runs?: string[];
-  categories?: string[];
-  address?: string;
-  web?: string;
-  webform?: string;
-  email?: string;
-  phone?: string;
-  quality?: string;
-  comments?: string[];
-  "suggested-transport-medium"?: string;
-  "relevant-countries"?: string[];
-}
+const company = z.object({
+  slug: z.string().regex(/\S/),
+  name: z.string().regex(/\S/),
+  domains: z.array(z.string()),
+  runs: z.array(z.string()).optional(),
+  categories: z.array(z.string()).optional(),
+  address: z.string().optional(),
+  web: z.string().optional(),
+  webform: z.string().optional(),
+  email: z.string().optional(),
+  phone: z.string().optional(),
+  quality: z.string().optional(),
+  comments: z.array(z.string()).optional(),
+  suggestedTransportMedium: z.string().optional(),
+});
 
-function escSql(str: string | null | undefined): string {
-  if (str == null) return "NULL";
-  return "'" + String(str).replace(/'/g, "''") + "'";
-}
+async function main() {
+  const response = await fetch(CATALOGUE_URL, { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`Failed to fetch ${CATALOGUE_URL}: HTTP ${response.status}`);
+  const companies = z.array(company).min(1).parse(await response.json());
 
-function main() {
-  mkdirSync(join(ROOT, "resources"), { recursive: true });
-
-  // Start fresh
-  if (existsSync(OUT_PATH)) unlinkSync(OUT_PATH);
-
-  const files = readdirSync(COMPANIES_DIR).filter((f) => f.endsWith(".json"));
-  console.log(`Found ${files.length} company files`);
-
-  // Build SQL
-  const sqlParts: string[] = [
-    `CREATE TABLE companies (
+  // Only replace the bundled database after the entire catalogue imports successfully.
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE companies (
       slug TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       runs TEXT,
@@ -70,96 +45,40 @@ function main() {
       quality TEXT,
       comments TEXT,
       suggested_transport_medium TEXT
-    );`,
-    "BEGIN TRANSACTION;",
-  ];
+    );`);
 
-  const qualityCounts: Record<string, number> = {};
-  let withDomains = 0;
-  let imported = 0;
-
-  for (const file of files) {
-    try {
-      const raw = readFileSync(join(COMPANIES_DIR, file), "utf-8");
-      const c: CompanyJson = JSON.parse(raw);
-      const domains = extractDomains(c);
-
-      const categories = mapCategories(c.categories);
-
-      const values = [
-        escSql(c.slug),
-        escSql(c.name),
-        c.runs ? escSql(JSON.stringify(c.runs)) : "NULL",
-        categories.length > 0 ? escSql(JSON.stringify(categories)) : "NULL",
-        domains.length > 0 ? escSql(domains.join(",")) : "NULL",
-        escSql(c.address ?? null),
-        escSql(c.web ?? null),
-        escSql(c.webform ?? null),
-        escSql(c.email ?? null),
-        escSql(c.phone ?? null),
-        escSql(c.quality ?? null),
-        c.comments ? escSql(JSON.stringify(c.comments)) : "NULL",
-        escSql(c["suggested-transport-medium"] ?? null),
-      ].join(",");
-
-      sqlParts.push(`INSERT OR IGNORE INTO companies VALUES (${values});`);
-
-      imported++;
-      if (domains.length > 0) withDomains++;
-      const q = c.quality ?? "unknown";
-      qualityCounts[q] = (qualityCounts[q] || 0) + 1;
-    } catch (err) {
-      console.error(`Failed to process ${file}:`, err);
-    }
+  const insert = db.prepare(
+    "INSERT INTO companies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const c of companies) {
+    insert.run(
+      c.slug,
+      c.name,
+      c.runs ? JSON.stringify(c.runs) : null,
+      c.categories ? JSON.stringify(c.categories) : null,
+      c.domains.length ? c.domains.join(",") : null,
+      c.address ?? null,
+      c.web ?? null,
+      c.webform ?? null,
+      c.email ?? null,
+      c.phone ?? null,
+      c.quality ?? null,
+      c.comments ? JSON.stringify(c.comments) : null,
+      c.suggestedTransportMedium ?? null,
+    );
   }
 
-  // --- Paperweight curated companies (override datenanfragen on slug conflict) ---
-  let paperweightImported = 0;
-  if (existsSync(PAPERWEIGHT_PATH)) {
-    const pwCompanies: CompanyJson[] = JSON.parse(readFileSync(PAPERWEIGHT_PATH, "utf-8"));
-    console.log(`Found ${pwCompanies.length} paperweight companies`);
-    for (const c of pwCompanies) {
-      try {
-        const domains = extractDomains(c);
-        const categories = mapCategories(c.categories);
-        const values = [
-          escSql(c.slug),
-          escSql(c.name),
-          c.runs ? escSql(JSON.stringify(c.runs)) : "NULL",
-          categories.length > 0 ? escSql(JSON.stringify(categories)) : "NULL",
-          domains.length > 0 ? escSql(domains.join(",")) : "NULL",
-          escSql(c.address ?? null),
-          escSql(c.web ?? null),
-          escSql(c.webform ?? null),
-          escSql(c.email ?? null),
-          escSql(c.phone ?? null),
-          escSql(c.quality ?? null),
-          c.comments ? escSql(JSON.stringify(c.comments)) : "NULL",
-          escSql(c["suggested-transport-medium"] ?? null),
-        ].join(",");
-        sqlParts.push(`INSERT OR REPLACE INTO companies VALUES (${values});`);
-        paperweightImported++;
-      } catch (err) {
-        console.error(`Failed to process paperweight entry ${c.slug}:`, err);
-      }
-    }
-  }
-
-  sqlParts.push("COMMIT;");
-  sqlParts.push("CREATE INDEX idx_companies_domains ON companies(domains);");
-  sqlParts.push("CREATE INDEX idx_companies_name ON companies(name);");
-  sqlParts.push("VACUUM;");
-
-  const sql = sqlParts.join("\n");
-  const db = new Database(OUT_PATH);
-  db.exec(sql);
+  db.exec(`
+    CREATE INDEX idx_companies_domains ON companies(domains);
+    CREATE INDEX idx_companies_name ON companies(name);
+  `);
+  mkdirSync(RESOURCES, { recursive: true });
+  writeFileSync(join(RESOURCES, "companies.db"), db.serialize());
   db.close();
-
-  console.log(`\nWrote ${OUT_PATH}`);
-  console.log(`datenanfragen: ${imported} companies`);
-  console.log(`paperweight: ${paperweightImported} companies`);
-  console.log(`With domains: ${withDomains + paperweightImported}`);
-  console.log("Quality:", qualityCounts);
+  console.log(`Wrote ${companies.length} companies to resources/companies.db`);
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
