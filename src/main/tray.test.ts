@@ -31,7 +31,7 @@ vi.mock("electron", () => {
   };
 });
 
-import { createTray, trayStatusLabel, updateTrayStatus } from "./tray";
+import { createTray, trayStatus, updateTrayStatus } from "./tray";
 
 const now = new Date(2026, 11, 30, 14, 32).getTime();
 const synced: SyncStatus = {
@@ -41,26 +41,48 @@ const failed: SyncStatus = { ...synced, error: "Could not reach the mail server 
 const analyzing: SyncStatus = { ...synced, running: true, message: "Analyzing messages" };
 const syncing: SyncStatus = { ...synced, running: true, message: "Fetching", progress: 40 };
 
-describe("trayStatusLabel", () => {
-  it("is absent before any account has synced", () => {
-    expect(trayStatusLabel([], now)).toBeUndefined();
-    expect(trayStatusLabel([{ ...synced, lastSyncAt: undefined }], now)).toBeUndefined();
+describe("trayStatus", () => {
+  it("shows Idle before any account has synced", () => {
+    expect(trayStatus([], now).label).toBe("Idle");
+    expect(trayStatus([{ ...synced, lastSyncAt: undefined }], now).label).toBe("Idle");
   });
 
-  it("prefers syncing, then analyzing, then failed", () => {
-    expect(trayStatusLabel([synced, failed, analyzing, syncing], now)).toBe("Syncing…");
-    expect(trayStatusLabel([synced, failed, analyzing], now)).toBe("Analyzing messages…");
-    expect(trayStatusLabel([synced, failed], now)).toBe("Sync failed");
+  it("counts syncing accounts separately from analysis", () => {
+    expect(trayStatus([synced, failed, analyzing, syncing], now)).toEqual({
+      label: "Syncing…", detail: "Syncing 1 account…",
+    });
+    expect(trayStatus([synced, failed, analyzing], now)).toEqual({
+      label: "Analyzing…", detail: "Analyzing messages…",
+    });
+  });
+
+  it("distinguishes partial failure from a failed sync for every account", () => {
+    expect(trayStatus([failed, synced, failed], now).label).toBe("2 of 3 failed");
+    expect(trayStatus([failed, failed], now)).toEqual({
+      label: "Sync failed", detail: "2 accounts failed to sync",
+    });
+    expect(trayStatus([failed], now)).toEqual({
+      label: "Sync failed", detail: "1 account failed to sync",
+    });
+  });
+
+  it("does not count the idle status left by a removed account", () => {
+    const idle = { ...synced, lastSyncAt: undefined };
+    expect(trayStatus([synced, failed, idle], now).label).toBe("1 of 2 failed");
+    expect(trayStatus([synced, idle], now)).toEqual(trayStatus([synced], now));
   });
 
   it("shows the latest sync time today", () => {
     const earlier = { ...synced, lastSyncAt: new Date(2026, 11, 30, 9, 5).getTime() };
-    expect(trayStatusLabel([earlier, synced], now)).toMatch(/^Synced \D*(14|0?2)\D20/);
+    const status = trayStatus([earlier, synced], now);
+    expect(status.label).toMatch(/^Synced \D*(14|0?2)\D20/);
+    expect(status.label).toBe(trayStatus([synced], now).label);
+    expect(status.detail).toMatch(/^2 accounts · Last sync \D*(14|0?2)\D20/);
   });
 
   it("shows the date for an older sync", () => {
     const old = { ...synced, lastSyncAt: new Date(2026, 11, 29, 14, 20).getTime() };
-    expect(trayStatusLabel([old], now)).toBe("Synced Dec 29");
+    expect(trayStatus([old], now).label).toBe("Synced Dec 29");
   });
 });
 
@@ -80,37 +102,46 @@ describe("createTray", () => {
 
   afterEach(() => setPlatform(platform));
 
-  it("offers Open and Quit", () => {
+  it("keeps a status row above Open Paperweight and Quit", () => {
     createTray("icon.png", { open, quit });
-    expect(labels()).toEqual(["Open", "Quit"]);
+    expect(labels()).toEqual(["Idle", undefined, "Open Paperweight", "Quit"]);
     const click = (label: string) => (mocks.trays[0].menu.find((item) => item.label === label)?.click as () => void)();
-    click("Open");
+    click("Open Paperweight");
     expect(open).toHaveBeenCalledOnce();
     click("Quit");
     expect(quit).toHaveBeenCalledOnce();
   });
 
-  it.each(["win32", "darwin"])("shows status only in the tooltip on %s", (value) => {
+  it.each(["win32", "darwin", "linux"])("keeps the longer summary in the tooltip on %s", (value) => {
     setPlatform(value);
     createTray("icon.png", { open, quit });
-    updateTrayStatus([failed]);
-    expect(labels()).toEqual(["Open", "Quit"]);
-    expect(mocks.trays[0].tooltip).toBe("Paperweight: Sync failed");
+    updateTrayStatus([synced, synced, synced, synced, failed]);
+    expect(mocks.trays[0].tooltip).toBe("Paperweight: 1 of 5 accounts failed to sync");
+    expect(mocks.trays[0].menu).toMatchObject([
+      { label: "1 of 5 failed", enabled: false },
+      { type: "separator" },
+      { label: "Open Paperweight" },
+      { label: "Quit" },
+    ]);
   });
 
-  it("also shows status in the menu on Linux, where tooltips are unreliable", () => {
-    setPlatform("linux");
+  it("clears the warning after recovery and returns to Idle after reset", () => {
     createTray("icon.png", { open, quit });
-    updateTrayStatus([failed]);
-    expect(labels()).toEqual(["Sync failed", "Open", "Quit"]);
-    expect(mocks.trays[0].menu[0].enabled).toBe(false);
+    updateTrayStatus([synced, failed]);
+    updateTrayStatus([synced, synced]);
+    expect(labels()[0]).toMatch(/^Synced /);
+    updateTrayStatus([]);
+    expect(labels()).toEqual(["Idle", undefined, "Open Paperweight", "Quit"]);
+    expect(mocks.trays[0].tooltip).toBe("Paperweight: Idle");
   });
 
-  it("does not rebuild the menu for progress alone", () => {
+  it("updates the tooltip without rebuilding the menu as sync progresses", () => {
     createTray("icon.png", { open, quit });
     updateTrayStatus([syncing]);
     const updates = mocks.trays[0].menuUpdates;
     updateTrayStatus([{ ...syncing, progress: 80 }]);
+    updateTrayStatus([syncing, syncing, analyzing]);
+    expect(mocks.trays[0].tooltip).toBe("Paperweight: Syncing 2 accounts…");
     expect(mocks.trays[0].menuUpdates).toBe(updates);
   });
 

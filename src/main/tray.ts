@@ -7,24 +7,46 @@ interface TrayActions {
   quit: () => void;
 }
 
+interface TrayStatus {
+  label: string;
+  detail: string;
+}
+
 // Keep a reference: a garbage-collected Tray disappears from the system tray.
 let tray: Tray | undefined;
 let trayActions: TrayActions;
-let currentLabel: string | undefined;
+let currentStatus: TrayStatus | undefined;
 
-/** One line covering every account. It never includes addresses or error details. */
-export function trayStatusLabel(statuses: SyncStatus[], now = Date.now()): string | undefined {
+function accountCount(count: number): string {
+  return `${count} ${count === 1 ? "account" : "accounts"}`;
+}
+
+/** Keep both the menu and tooltip free of addresses and provider errors. */
+export function trayStatus(statuses: SyncStatus[], now = Date.now()): TrayStatus {
   const running = statuses.filter((status) => status.running);
-  if (running.some((status) => status.message !== ANALYZING_MESSAGE)) return "Syncing…";
-  if (running.length > 0) return `${ANALYZING_MESSAGE}…`;
-  if (statuses.some((status) => status.error)) return "Sync failed";
+  const syncing = running.filter((status) => status.message !== ANALYZING_MESSAGE).length;
+  if (syncing) return { label: "Syncing…", detail: `Syncing ${accountCount(syncing)}…` };
+  if (running.length) return { label: "Analyzing…", detail: `${ANALYZING_MESSAGE}…` };
 
-  const lastSyncAt = Math.max(0, ...statuses.map((status) => status.lastSyncAt ?? 0));
-  if (!lastSyncAt) return undefined;
+  // Stopped or removed accounts leave an idle status with no sync result.
+  const results = statuses.filter((status) => status.error || status.lastSyncAt);
+  if (!results.length) return { label: "Idle", detail: "Idle" };
+  const failed = results.filter((status) => status.error).length;
+  if (failed === results.length) {
+    return { label: "Sync failed", detail: `${accountCount(failed)} failed to sync` };
+  }
+  if (failed) {
+    const count = `${failed} of ${results.length}`;
+    return { label: `${count} failed`, detail: `${count} accounts failed to sync` };
+  }
+
+  const lastSyncAt = Math.max(...results.map((status) => status.lastSyncAt ?? 0));
   const date = new Date(lastSyncAt);
-  return date.toDateString() === new Date(now).toDateString()
-    ? `Synced ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-    : `Synced ${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  const when = date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const label = `Synced ${when}`;
+  return { label, detail: results.length === 1 ? label : `${results.length} accounts · Last sync ${when}` };
 }
 
 function trayImage(iconPath: string) {
@@ -46,28 +68,27 @@ function trayImage(iconPath: string) {
   return image;
 }
 
-function render(): void {
-  tray?.setToolTip(currentLabel ? `${APP_CONFIG.NAME}: ${currentLabel}` : APP_CONFIG.NAME);
-  tray?.setContextMenu(Menu.buildFromTemplate([
-    // Some Linux desktops ignore tray tooltips, so repeat the status there.
-    ...(currentLabel && process.platform === "linux" ? [{ label: currentLabel, enabled: false }] : []),
-    { label: "Open", click: () => trayActions.open() },
-    { label: "Quit", click: () => trayActions.quit() },
-  ]));
-}
-
 export function createTray(iconPath: string, actions: TrayActions): void {
   tray = new Tray(trayImage(iconPath));
   trayActions = actions;
-  currentLabel = undefined;
+  currentStatus = undefined;
   // On macOS a click opens the menu.
   if (process.platform !== "darwin") tray.on("click", actions.open);
-  render();
+  updateTrayStatus([]);
 }
 
 export function updateTrayStatus(statuses: SyncStatus[]): void {
-  const label = trayStatusLabel(statuses);
-  if (label === currentLabel) return;
-  currentLabel = label;
-  render();
+  const next = trayStatus(statuses);
+  if (next.detail !== currentStatus?.detail) {
+    tray?.setToolTip(`${APP_CONFIG.NAME}: ${next.detail}`);
+  }
+  if (next.label !== currentStatus?.label) {
+    tray?.setContextMenu(Menu.buildFromTemplate([
+      { label: next.label, enabled: false },
+      { type: "separator" },
+      { label: `Open ${APP_CONFIG.NAME}`, click: () => trayActions.open() },
+      { label: "Quit", click: () => trayActions.quit() },
+    ]));
+  }
+  currentStatus = next;
 }
