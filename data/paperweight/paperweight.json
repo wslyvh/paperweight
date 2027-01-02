@@ -1796,5 +1796,26 @@
     ],
     "suggested-transport-medium": "email",
     "quality": "verified"
+  },
+  {
+    "slug": "france-titres",
+    "relevant-countries": ["fr"],
+    "categories": ["government"],
+    "name": "Agence nationale des titres sécurisés",
+    "runs": ["France Titres", "ANTS"],
+    "web": "https://ants.gouv.fr/",
+    "sources": ["https://ants.gouv.fr/"]
+  },
+  {
+    "slug": "elektroniniai-valdzios-vartai",
+    "relevant-countries": ["lt"],
+    "categories": ["government"],
+    "name": "Valstybės skaitmeninių sprendimų agentūra",
+    "runs": ["Elektroniniai valdžios vartai", "E-Government Gateway", "VIISP", "VSSA"],
+    "web": "https://www.epaslaugos.lt/portal/",
+    "sources": [
+      "https://www.epaslaugos.lt/portal/en",
+      "https://vssa.lrv.lt/lt/veiklos-sritys/valstybes-informaciniu-istekliu-saveikumo-platforma-viisp/"
+    ]
   }
 ]
