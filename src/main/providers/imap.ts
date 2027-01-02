@@ -2,6 +2,7 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import type { EmailProvider, EmailMessage, EmailConnection } from "./types";
+import type { EmailFolder } from "@shared/types";
 import { loadCredentials } from "../credentials";
 import { analyzeMessage, parseDeliveryReport } from "@paperweight/analysis";
 import type { AnalyzeOptions, RawMessage } from "@paperweight/analysis";
@@ -198,14 +199,32 @@ async function resolveScanMailbox(client: ImapFlow): Promise<string> {
 
 export function createImapProvider(
   analysisOptions?: AnalyzeOptions,
+  selectedFolderIds?: string[],
 ): EmailProvider {
   let client: ImapFlow | undefined;
   let scanMailbox: string | undefined;
+  let availableMailboxes: Awaited<ReturnType<ImapFlow["list"]>> | undefined;
+
+  async function getAvailableMailboxes() {
+    if (!client) throw new Error("Not connected to IMAP");
+    availableMailboxes ??= await client.list();
+    return availableMailboxes;
+  }
 
   // The mailbox we scan for adds and operate on for per-message actions. Resolved once
   // per connection: \All ("all mail") when available, else INBOX.
   async function getScanMailbox(): Promise<string> {
     if (!client) throw new Error("Not connected to IMAP");
+    if (selectedFolderIds) {
+      if (selectedFolderIds.length !== 1) {
+        throw new Error("IMAP supports selecting one folder at a time");
+      }
+      const selected = (await getAvailableMailboxes()).find(
+        (mailbox) => mailbox.path === selectedFolderIds[0],
+      );
+      if (!selected) throw new Error("Selected IMAP folder is no longer available");
+      return selected.path;
+    }
     if (!scanMailbox) scanMailbox = await resolveScanMailbox(client);
     return scanMailbox;
   }
@@ -228,6 +247,20 @@ export function createImapProvider(
 
     async isAuthenticated(): Promise<boolean> {
       return client !== undefined;
+    },
+
+    async listFolders(): Promise<EmailFolder[]> {
+      if (!client) throw new Error("Not connected to IMAP");
+      const mailboxes = await getAvailableMailboxes();
+      const defaultMailbox = await resolveScanMailbox(client);
+      return mailboxes
+        .filter((mailbox) => mailbox.path && mailbox.path.trim() !== "")
+        .map((mailbox) => ({
+          id: mailbox.path,
+          name: mailbox.path,
+          defaultSelected: mailbox.path === defaultMailbox,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
     },
 
     async listMessages(
@@ -365,6 +398,7 @@ export function createImapProvider(
         client = undefined;
       }
       scanMailbox = undefined;
+      availableMailboxes = undefined;
     },
   };
 }

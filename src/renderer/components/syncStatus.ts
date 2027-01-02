@@ -4,12 +4,12 @@ import { CREDENTIALS_UNAVAILABLE_ERROR } from "@shared/secureStorage";
 function formatSyncPeriod(start: number, end: number): string {
   const startDate = new Date(start);
   const endDate = new Date(end);
-  const startMonth = startDate.toLocaleDateString("en-US", { month: "short" });
-  const endMonth = endDate.toLocaleDateString("en-US", { month: "short" });
-  const startYear = startDate.getFullYear();
-  const endYear = endDate.getFullYear();
+  const startMonth = startDate.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  const endMonth = endDate.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  const startYear = startDate.getUTCFullYear();
+  const endYear = endDate.getUTCFullYear();
 
-  if (startYear === endYear && startDate.getMonth() === endDate.getMonth()) {
+  if (startYear === endYear && startDate.getUTCMonth() === endDate.getUTCMonth()) {
     return `${startMonth} ${startYear}`;
   }
   if (startYear === endYear) {

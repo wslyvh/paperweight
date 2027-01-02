@@ -72,6 +72,20 @@ export function registerSettingsHandlers(): void {
       saveSetting("userName", s.userName);
     }
 
+    if (s.syncFolderIds !== undefined) {
+      if (
+        !Array.isArray(s.syncFolderIds) ||
+        s.syncFolderIds.length === 0 ||
+        s.syncFolderIds.length > 500 ||
+        !s.syncFolderIds.every(
+          (folderId) => typeof folderId === "string" && folderId.trim().length > 0,
+        )
+      ) {
+        throw new Error("Select at least one valid email folder");
+      }
+      saveSetting("syncFolderIds", JSON.stringify([...new Set(s.syncFolderIds)]));
+    }
+
     if (s.colorTheme !== undefined) {
       if (s.colorTheme !== "dim" && s.colorTheme !== "silk") {
         throw new Error("Invalid colorTheme");

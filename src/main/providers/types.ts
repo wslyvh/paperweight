@@ -1,4 +1,5 @@
 import type { Analysis, DeliveryFailure } from "@paperweight/analysis";
+import type { EmailFolder } from "@shared/types";
 
 export interface EmailMessage {
   id: string;
@@ -41,6 +42,8 @@ export interface EmailProvider {
   connect(): Promise<EmailConnection>;
   disconnect(): Promise<void>;
   isAuthenticated(): Promise<boolean>;
+
+  listFolders(): Promise<EmailFolder[]>;
 
   listMessages(
     since: Date,

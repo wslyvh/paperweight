@@ -32,7 +32,7 @@ import { canTargetVendors, INVALID_MAIL_TARGET } from "./vendorIds";
 import { createAccountDb, getDb, reconnectDb } from "../db";
 import { IPC } from "@shared/ipc";
 import { PERSONAL_DOMAINS } from "@paperweight/analysis/contracts";
-import type { AccountAuthIntent, ImapConfig, AccountInfo, EmailConnection, MessageType, ServerConfig } from "@shared/types";
+import type { AccountAuthIntent, ImapConfig, AccountInfo, EmailConnection, EmailFolder, MessageType, ServerConfig } from "@shared/types";
 import { MARKETING_ACTION_TYPES } from "@shared/types";
 import { authLog, actionLog } from "../utils/log";
 import { seedProfileEmailsFromCurrentAccount } from "./profileSeed";
@@ -374,6 +374,16 @@ export async function getEmailConnection(): Promise<EmailConnection | null> {
     return connection;
   } catch {
     return null;
+  }
+}
+
+export async function getEmailFolders(): Promise<EmailFolder[]> {
+  const provider = await getProvider();
+  await provider.connect();
+  try {
+    return await provider.listFolders();
+  } finally {
+    await provider.disconnect();
   }
 }
 

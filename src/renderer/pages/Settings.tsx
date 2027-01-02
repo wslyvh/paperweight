@@ -8,6 +8,7 @@ import {
   type AccountInfo,
   type AgentAccess,
   type EmailConnection,
+  type EmailFolder,
   type LicenseStatus,
   type McpSetup,
   type WhitelistEntry,
@@ -57,6 +58,13 @@ export default function Settings() {
   const [mcpSetup, setMcpSetup] = useState<McpSetup>();
   const [mcpConfigCopied, setMcpConfigCopied] = useState(false);
   const [showResyncModal, setShowResyncModal] = useState(false);
+  const [emailFolders, setEmailFolders] = useState<EmailFolder[]>([]);
+  const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>([]);
+  const [initialFolderIds, setInitialFolderIds] = useState<string[]>([]);
+  const [foldersLoading, setFoldersLoading] = useState(false);
+  const [foldersSaving, setFoldersSaving] = useState(false);
+  const [foldersError, setFoldersError] = useState("");
+  const [showFolderResyncModal, setShowFolderResyncModal] = useState(false);
   const [licenseKey, setLicenseKey] = useState("");
   const license = useLicense();
   const allowAction = useActionAccess();
@@ -93,6 +101,8 @@ export default function Settings() {
   const mcpConfig = mcpSetup?.server
     ? JSON.stringify({ mcpServers: { paperweight: mcpSetup.server } }, null, 2)
     : undefined;
+  const folderSelectionChanged =
+    [...selectedFolderIds].sort().join("\0") !== [...initialFolderIds].sort().join("\0");
 
   const fetchWhitelist = async (): Promise<void> => {
     const entries = await window.api.getWhitelistEntries();
@@ -133,6 +143,36 @@ export default function Settings() {
     window.api.getMcpSetup().then(setMcpSetup);
     fetchWhitelist();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!account || account.credentialsMissing || !["gmail", "microsoft", "imap"].includes(account.providerType)) {
+      setEmailFolders([]);
+      return () => { active = false; };
+    }
+
+    setFoldersLoading(true);
+    setFoldersError("");
+    window.api.getEmailFolders()
+      .then((folders) => {
+        if (!active) return;
+        const savedIds = window.api.getSettings().syncFolderIds;
+        setEmailFolders(folders);
+        const initialIds = savedIds === undefined
+          ? folders.filter((folder) => folder.defaultSelected).map((folder) => folder.id)
+          : savedIds.filter((id) => folders.some((folder) => folder.id === id));
+        setSelectedFolderIds(initialIds);
+        setInitialFolderIds(initialIds);
+      })
+      .catch((err: unknown) => {
+        if (active) setFoldersError(err instanceof Error ? err.message : "Could not load email folders.");
+      })
+      .finally(() => {
+        if (active) setFoldersLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [account?.email, account?.providerType, account?.credentialsMissing]);
 
   useEffect(() => {
     setColorTheme(readColorTheme());
@@ -213,6 +253,35 @@ export default function Settings() {
     setShowResyncModal(false);
     window.api.startSync();
     window.api.getAccountInfo().then(setAccount);
+  };
+
+  const toggleFolder = (folderId: string): void => {
+    setSelectedFolderIds((current) => {
+      if (account?.providerType === "imap") {
+        return current.includes(folderId) ? [] : [folderId];
+      }
+      return current.includes(folderId)
+        ? current.filter((id) => id !== folderId)
+        : [...current, folderId];
+    });
+  };
+
+  const handleSaveFolderSelection = async (): Promise<void> => {
+    setFoldersSaving(true);
+    setFoldersError("");
+    try {
+      await window.api.saveSettings({ syncFolderIds: selectedFolderIds });
+      await window.api.resyncData();
+      await window.api.startSync();
+      setInitialFolderIds(selectedFolderIds);
+      setLaunch(window.api.getSettings());
+      setAccount(await window.api.getAccountInfo());
+      setShowFolderResyncModal(false);
+    } catch (err) {
+      setFoldersError(err instanceof Error ? err.message : "Could not update email folders.");
+    } finally {
+      setFoldersSaving(false);
+    }
   };
 
   const handleSwitchAccount = async (email: string): Promise<void> => {
@@ -573,6 +642,56 @@ export default function Settings() {
                     Reconnect
                   </button>
                 )}
+
+              {!account.credentialsMissing && ["gmail", "microsoft", "imap"].includes(account.providerType) && (
+                <div className="space-y-3 border-t border-base-content/10 pt-4">
+                  <div>
+                    <h4 className="text-sm font-semibold">Email folders</h4>
+                    <p className="text-xs text-base-content/60 mt-1">
+                      Choose which folders Paperweight includes in email sync.
+                      Changing this rebuilds your local email index.
+                      {account.providerType === "imap" && " IMAP supports one folder at a time."}
+                    </p>
+                  </div>
+
+                  {foldersLoading && (
+                    <p className="text-sm text-base-content/60">Loading folders…</p>
+                  )}
+                  {!foldersLoading && emailFolders.length > 0 && (
+                    <div className="max-h-64 overflow-y-auto rounded-box border border-base-content/10">
+                      {emailFolders.map((folder) => (
+                        <label
+                          key={folder.id}
+                          className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-base-300/50"
+                        >
+                          <input
+                            type="checkbox"
+                            className="checkbox checkbox-sm checkbox-primary"
+                            checked={selectedFolderIds.includes(folder.id)}
+                            onChange={() => toggleFolder(folder.id)}
+                            disabled={foldersSaving}
+                          />
+                          <span className="text-sm break-all">{folder.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {!foldersLoading && emailFolders.length === 0 && !foldersError && (
+                    <p className="text-sm text-base-content/60">No selectable folders were found.</p>
+                  )}
+                  {foldersError && <p role="alert" className="text-sm text-error">{foldersError}</p>}
+                  {!foldersLoading && selectedFolderIds.length === 0 && (
+                    <p role="alert" className="text-sm text-error">Select at least one folder to sync.</p>
+                  )}
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={foldersLoading || foldersSaving || !folderSelectionChanged || selectedFolderIds.length === 0}
+                    onClick={() => setShowFolderResyncModal(true)}
+                  >
+                    Apply &amp; re-sync
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -1085,6 +1204,36 @@ export default function Settings() {
           <form method="dialog" className="modal-backdrop">
             <button onClick={() => setShowResyncModal(false)}>close</button>
           </form>
+        </dialog>
+      )}
+
+      {showFolderResyncModal && (
+        <dialog className="modal modal-open">
+          <div className="modal-box">
+            <h3 className="font-bold text-lg">Rebuild the email index?</h3>
+            <p className="py-4">
+              Paperweight will delete the currently synced email index for{" "}
+              <span className="font-medium">{account?.email}</span> and sync
+              again using the selected folders. This can take some time.
+            </p>
+            {foldersError && <p role="alert" className="text-sm text-error">{foldersError}</p>}
+            <div className="modal-action">
+              <button
+                className="btn btn-ghost"
+                disabled={foldersSaving}
+                onClick={() => setShowFolderResyncModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-warning"
+                disabled={foldersSaving}
+                onClick={() => void handleSaveFolderSelection()}
+              >
+                {foldersSaving ? <span className="loading loading-spinner loading-xs" /> : "Apply & re-sync"}
+              </button>
+            </div>
+          </div>
         </dialog>
       )}
 

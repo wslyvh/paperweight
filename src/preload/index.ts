@@ -94,6 +94,8 @@ const api: ElectronAPI = {
 
   getEmailConnection: () => ipcRenderer.invoke(IPC.getEmailConnection),
 
+  getEmailFolders: () => ipcRenderer.invoke(IPC.getEmailFolders),
+
   activateLicense: (key) => ipcRenderer.invoke(IPC.activateLicense, key),
 
   getLicenseStatus: () => ipcRenderer.invoke(IPC.getLicenseStatus),

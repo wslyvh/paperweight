@@ -15,6 +15,7 @@ import type {
   DashboardStats,
   ChartTrend,
   EmailConnection,
+  EmailFolder,
   ImapConfig,
   ImpactStats,
   LicenseStatus,
@@ -79,6 +80,7 @@ export const IPC = {
   getVendorMessages: "get-vendor-messages",
   getMessageDetail: "get-message-detail",
   getEmailConnection: "get-email-connection",
+  getEmailFolders: "get-email-folders",
   activateLicense: "activate-license",
   getLicenseStatus: "get-license-status",
   deactivateLicense: "deactivate-license",
@@ -179,6 +181,7 @@ export interface ElectronAPI {
   getVendorMessages: (vendorId: number, limit: number) => Promise<Message[]>;
   getMessageDetail: (messageId: string) => Promise<MessageDetail | undefined>;
   getEmailConnection: () => Promise<EmailConnection | null>;
+  getEmailFolders: () => Promise<EmailFolder[]>;
   activateLicense: (key: string) => Promise<LicenseStatus>;
   getLicenseStatus: () => Promise<LicenseStatus>;
   deactivateLicense: () => Promise<void>;
