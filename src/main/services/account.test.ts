@@ -291,7 +291,7 @@ describe("bulk account actions", () => {
     };
     mockGetProvider.mockReturnValue(provider);
     vi.mocked(getMessageIdsByVendor).mockReturnValue(["message-1"]);
-    vi.mocked(deleteVendorMessages).mockReturnValue({ count: 1, sizeBytes: 100 });
+    vi.mocked(deleteVendorMessages).mockReturnValue(1);
 
     let settled = false;
     const action = trashVendorMessages(7).then((result) => {
@@ -306,7 +306,7 @@ describe("bulk account actions", () => {
 
     releaseTrash?.();
     await expect(action).resolves.toEqual({ success: true });
-    expect(deleteVendorMessages).toHaveBeenCalledWith(7, undefined);
+    expect(deleteVendorMessages).toHaveBeenCalledWith(7, ["message-1"], undefined);
     expect(updateVendorStats).toHaveBeenCalledWith(7);
     expect(updateVendorFlags).toHaveBeenCalledWith(7);
     expect(insertActionLog).toHaveBeenCalledWith(7, "trashed", 1, 0);

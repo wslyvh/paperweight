@@ -10,7 +10,7 @@ import type {
   ActionType,
 } from "@shared/types";
 import { getSetting } from "./settings";
-import { COMPUTED_RISK_CASE } from "./vendors";
+import { COMPUTED_RISK_CASE, HAS_ACTIVE_SUBSCRIPTION_SQL } from "./vendors";
 import { caseActivityFilter, mapCaseActivityFields } from "./cases";
 import { PERSONAL_DOMAINS } from "@paperweight/analysis/contracts";
 import { ACCOUNT_TYPES_SQL, actionableListMailSql } from "./messageVocabulary";
@@ -125,30 +125,11 @@ export function getDashboardStats(d: Database.Database = getDb()): DashboardStat
       .get() as { c: number }
   ).c;
 
-  const activeSubscriptions = (
-    d
-      .prepare(
-       `SELECT COUNT(DISTINCT m.vendor_id) as c
-         FROM messages m
-         WHERE ${actionableListMailSql("m")}
-           AND m.date > (CAST(strftime('%s','now') AS INTEGER) * 1000 - 63115200000) -- 2 * 365.25 days in ms
-           AND (m.status IS NULL OR m.status != 'unsubscribed')
-           AND NOT EXISTS (
-             SELECT 1 FROM action_log al
-             WHERE al.vendor_id = m.vendor_id
-               AND al.action_type = 'unsubscribed'
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM whitelist w
-             WHERE (w.value LIKE '%@%' AND m.sender_email = w.value)
-                OR (w.value NOT LIKE '%@%' AND (
-                      m.sender_email LIKE '%@' || w.value
-                   OR m.sender_email LIKE '%.' || w.value
-                ))
-           )`
-      )
-      .get() as { c: number }
-  ).c;
+  // Walk the vendor index and stop at the first qualifying message per vendor.
+  const activeSubscriptions = d.prepare(`
+    SELECT COUNT(*) FROM (SELECT DISTINCT vendor_id AS id FROM messages) vendors
+    WHERE ${HAS_ACTIVE_SUBSCRIPTION_SQL}
+  `).pluck().get() as number;
 
   const reviewedVendors = (
     d.prepare("SELECT COUNT(*) as c FROM vendors WHERE status = 'reviewed'").get() as { c: number }

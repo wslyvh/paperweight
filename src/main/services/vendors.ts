@@ -109,6 +109,27 @@ export const COMPUTED_RISK_CASE = `
   END
 `;
 
+// Shared by the Dashboard count and the active subscriptions filter.
+export const HAS_ACTIVE_SUBSCRIPTION_SQL = `EXISTS (
+  SELECT 1 FROM messages m
+  WHERE m.vendor_id = vendors.id
+    AND ${actionableListMailSql("m")}
+    AND m.date > (CAST(strftime('%s','now') AS INTEGER) * 1000 - 63115200000)
+    AND (m.status IS NULL OR m.status != 'unsubscribed')
+    AND NOT EXISTS (
+      SELECT 1 FROM action_log al
+      WHERE al.vendor_id = m.vendor_id AND al.action_type = 'unsubscribed'
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM whitelist w
+      WHERE (w.value LIKE '%@%' AND m.sender_email = w.value)
+         OR (w.value NOT LIKE '%@%' AND (
+               m.sender_email LIKE '%@' || w.value
+            OR m.sender_email LIKE '%.' || w.value
+         ))
+    )
+)`;
+
 const ACTIVITY_RANGES: Record<string, [number, number | null]> = {
   recent:    [0, 90],
   active:    [90, 365],
@@ -240,32 +261,21 @@ export function updateVendorStats(vendorId: number) {
   }
 }
 
-export function updateVendorFlags(vendorId: number) {
-  const d = getDb();
-  const actionableListMail = actionableListMailSql();
-  const row = d
-    .prepare(
-      `SELECT
-        MAX(CASE WHEN ${actionableListMail} THEN 1 ELSE 0 END) as has_marketing,
-        MAX(CASE WHEN type IN (${ACCOUNT_TYPES_SQL}) THEN 1 ELSE 0 END) as has_account
-       FROM messages WHERE vendor_id = ?`
-    )
-    .get(vendorId) as { has_marketing: number; has_account: number };
+// Stop at the first qualifying message. A repair pass can check existing
+// vendors without rewriting every row when a sync changed nothing.
+const VENDOR_FLAGS = `(
+  EXISTS (SELECT 1 FROM messages WHERE vendor_id = vendors.id AND ${actionableListMailSql()}),
+  EXISTS (SELECT 1 FROM messages WHERE vendor_id = vendors.id AND type IN (${ACCOUNT_TYPES_SQL}))
+)`;
+const UPDATE_FLAGS = `UPDATE vendors SET (has_marketing, has_account) = ${VENDOR_FLAGS}
+  WHERE (has_marketing, has_account) IS NOT ${VENDOR_FLAGS}`;
 
-  d.prepare(
-    `UPDATE vendors SET has_marketing = ?, has_account = ? WHERE id = ?`
-  ).run(row.has_marketing ?? 0, row.has_account ?? 0, vendorId);
+export function updateVendorFlags(vendorId: number) {
+  getDb().prepare(`${UPDATE_FLAGS} AND id = ?`).run(vendorId);
 }
 
 export function recomputeAllVendorFlags() {
-  const d = getDb();
-  const actionableListMail = actionableListMailSql();
-  d.prepare(
-    `UPDATE vendors SET
-      has_marketing = COALESCE((SELECT MAX(CASE WHEN ${actionableListMail} THEN 1 ELSE 0 END) FROM messages WHERE vendor_id = vendors.id), 0),
-      has_account = COALESCE((SELECT MAX(CASE WHEN type IN (${ACCOUNT_TYPES_SQL}) THEN 1 ELSE 0 END) FROM messages WHERE vendor_id = vendors.id), 0)
-     WHERE id IN (SELECT DISTINCT vendor_id FROM messages)`
-  ).run();
+  getDb().prepare(`${UPDATE_FLAGS} AND EXISTS (SELECT 1 FROM messages WHERE vendor_id = vendors.id)`).run();
 }
 
 export function matchVendorCompanies() {
@@ -500,30 +510,11 @@ export function queryVendors(
   // not whether that observation promoted a company into Accounts.
   if (query.piiType) {
     const observedType = vendorHasObservedPiiSql({ type: query.piiType });
-    conditions.push(observedType.sql);
-    params.push(...observedType.params);
+    // A type absent from the whole mailbox needs no per-company checks.
+    conditions.push("EXISTS (SELECT 1 FROM pii_findings WHERE type = ?)", observedType.sql);
+    params.push(query.piiType, ...observedType.params);
   }
-  if (query.activeSubscriptions) {
-    conditions.push(`EXISTS (
-      SELECT 1 FROM messages m
-      WHERE m.vendor_id = vendors.id
-        AND ${actionableListMailSql("m")}
-        AND m.date > (CAST(strftime('%s','now') AS INTEGER) * 1000 - 63115200000)
-        AND (m.status IS NULL OR m.status != 'unsubscribed')
-        AND NOT EXISTS (
-          SELECT 1 FROM action_log al
-          WHERE al.vendor_id = m.vendor_id AND al.action_type = 'unsubscribed'
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM whitelist w
-          WHERE (w.value LIKE '%@%' AND m.sender_email = w.value)
-             OR (w.value NOT LIKE '%@%' AND (
-                   m.sender_email LIKE '%@' || w.value
-                OR m.sender_email LIKE '%.' || w.value
-             ))
-        )
-    )`);
-  }
+  if (query.activeSubscriptions) conditions.push(HAS_ACTIVE_SUBSCRIPTION_SQL);
 
   // Exclude vendors on personal/webmail domains (always 1:1 contacts, never vendors)
   if (PERSONAL_DOMAINS.length > 0) {

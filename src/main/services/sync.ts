@@ -599,7 +599,6 @@ export async function runSync(): Promise<void> {
     // Catalogue enrichment is global, static work. Run it once after both sync
     // phases; the transaction exposes either the old or the fully derived
     // category set and only writes rows whose result changed.
-    recomputeAllVendorFlags();
     matchVendorCompanies();
     enrichVendorCategories();
 

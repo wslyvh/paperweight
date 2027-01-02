@@ -90,9 +90,16 @@ it("upgrades navigation indexes without changing mailbox rows or rebuilding on r
   d.exec(`
     DROP INDEX idx_messages_id_metadata;
     DROP INDEX idx_messages_vendor_metadata;
+    DROP INDEX idx_messages_vendor_unsubscribe;
+    DROP INDEX idx_messages_rfc_vendor;
+    DROP INDEX idx_messages_mailto_vendor;
     DROP INDEX idx_pii_findings_value_metadata;
+    DROP INDEX idx_pii_by_message_metadata;
     CREATE INDEX idx_messages_vendor ON messages(vendor_id);
+    CREATE INDEX idx_messages_unsubscribe_method ON messages(unsubscribe_method)
+      WHERE unsubscribe_method IS NOT NULL AND unsubscribe_method != 'none';
     CREATE INDEX idx_pii_findings_type_value ON pii_findings(type, value_normalized);
+    CREATE INDEX idx_pii_findings_message ON pii_findings(message_id);
   `);
   const messages = d.prepare("SELECT * FROM messages ORDER BY id").all();
   const findings = d.prepare("SELECT * FROM pii_findings ORDER BY id").all();
@@ -101,6 +108,13 @@ it("upgrades navigation indexes without changing mailbox rows or rebuilding on r
 
   expect(d.prepare("SELECT * FROM messages ORDER BY id").all()).toEqual(messages);
   expect(d.prepare("SELECT * FROM pii_findings ORDER BY id").all()).toEqual(findings);
+  const indexes = d.prepare("SELECT name FROM sqlite_schema WHERE type = 'index'").pluck().all();
+  expect(indexes).toEqual(expect.arrayContaining([
+    "idx_messages_vendor_unsubscribe", "idx_messages_rfc_vendor",
+    "idx_messages_mailto_vendor", "idx_pii_by_message_metadata",
+  ]));
+  expect(indexes).not.toContain("idx_pii_findings_message");
+  expect(indexes).not.toContain("idx_messages_unsubscribe_method");
   const plan = d.prepare(
     "EXPLAIN QUERY PLAN SELECT id, type, date, sender_email FROM messages WHERE vendor_id = ?",
   ).all(1) as Array<{ detail: string }>;

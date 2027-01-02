@@ -13,11 +13,13 @@ import {
   matchVendorCompanies,
   getCompanyRelationship,
   queryVendors,
+  recomputeAllVendorFlags,
   updateVendorFlags,
   updateVendor,
 } from "./vendors";
 import { requestDefaults, sendCaseMessage, sendPrivacyRequest } from "./gdprActions";
 import { createGdprCase } from "./cases";
+import { getDashboardStats } from "./stats";
 import { sendEmail } from "./email";
 import * as settings from "./settings";
 import type { PiiType } from "@shared/types";
@@ -91,6 +93,7 @@ beforeEach(() => {
      DELETE FROM global.profile_national_ids;
      DELETE FROM global.profile_payments;
      UPDATE global.profile SET country = NULL WHERE id = 1;
+     DELETE FROM whitelist;
      DELETE FROM messages;
      DELETE FROM vendors;
      DELETE FROM companies.companies;
@@ -404,7 +407,55 @@ describe("vendor risk policy", () => {
   });
 });
 
+it("repairs only stale flags and clears the last message's flags on targeted removal", () => {
+  const d = getDb();
+  const id = insertVendor("shop.example");
+  const empty = insertVendor("history.example");
+  insertMsg("order", id, "shop.example", "purchase");
+  insertMsg("offer", id, "shop.example", "promotion");
+  d.exec(`UPDATE messages SET unsubscribe_method = 'footer', unsubscribe_url = 'https://shop.example/out'
+          WHERE id = 'offer'`);
+  d.prepare("UPDATE vendors SET has_marketing = 1 WHERE id = ?").run(empty);
+  const flags = d.prepare("SELECT has_marketing, has_account FROM vendors WHERE id = ?");
+  recomputeAllVendorFlags();
+  expect(flags.get(id)).toEqual({ has_marketing: 1, has_account: 1 });
+  expect(flags.get(empty)).toEqual({ has_marketing: 1, has_account: 0 });
+  recomputeAllVendorFlags();
+  expect(d.prepare("SELECT changes()").pluck().get()).toBe(0);
+
+  d.exec("DELETE FROM messages");
+  updateVendorFlags(id);
+  expect(flags.get(id)).toEqual({ has_marketing: 0, has_account: 0 });
+});
+
 describe("Mailing Lists actionability", () => {
+  it("counts each active subscription once, even when only some messages qualify", () => {
+    const active = insertVendor("active.example");
+    const stopped = insertVendor("stopped.example");
+    const old = insertVendor("old.example");
+    const d = getDb();
+    const insert = d.prepare(`
+      INSERT INTO messages (id, vendor_id, sender_email, date, type, unsubscribe_method, unsubscribe_url)
+      VALUES (?, ?, ?, ?, 'promotion', 'rfc8058', 'https://example.test/unsubscribe')
+    `);
+    const now = Date.now();
+    insert.run("old", old, "hello@old.example", 1000);
+    insert.run("stopped", stopped, "hello@stopped.example", now);
+    insert.run("protected", active, "keep@active.example", now);
+    insert.run("first", active, "offers@active.example", now);
+    insert.run("second", active, "offers@active.example", now);
+    d.prepare("INSERT INTO action_log(vendor_id, action_type, actioned_at) VALUES (?, 'unsubscribed', ?)")
+      .run(stopped, now);
+    d.exec("INSERT INTO whitelist(value) VALUES ('keep@active.example')");
+    const subscriptions = () => queryVendors({ page: 1, limit: 25, activeSubscriptions: true });
+
+    expect(getDashboardStats().activeSubscriptions).toBe(1);
+    expect(subscriptions().vendors.map(v => v.id)).toEqual([active]);
+    d.exec("UPDATE messages SET status = 'unsubscribed' WHERE sender_email = 'offers@active.example'");
+    expect(getDashboardStats().activeSubscriptions).toBe(0);
+    expect(subscriptions().total).toBe(0);
+  });
+
   function listDomains(): string[] {
     return queryVendors({
       page: 1,
@@ -432,20 +483,20 @@ describe("Mailing Lists actionability", () => {
     insertMsg("newsletter", promotionVendor, "newsletter.example", "promotion");
     const socialVendor = insertVendor("network.example");
     insertMsg("network", socialVendor, "network.example", "social");
-    getDb()
-      .prepare(
-        `UPDATE messages
-         SET unsubscribe_url = ?, unsubscribe_method = 'list-unsubscribe'
-         WHERE id IN ('newsletter', 'network')`,
-      )
-      .run("https://example.test/unsubscribe");
+    const setLink = getDb().prepare(
+      "UPDATE messages SET unsubscribe_url = ?, unsubscribe_method = 'list-unsubscribe' WHERE id = ?",
+    );
+    setLink.run("https://example.test/unsubscribe", "newsletter");
+    setLink.run("MAILTO:leave@network.example", "network");
 
     updateVendorFlags(promotionVendor);
     updateVendorFlags(socialVendor);
 
-    expect(listDomains()).toEqual(
-      expect.arrayContaining(["newsletter.example", "network.example"]),
-    );
+    const { vendors } = queryVendors({ page: 1, limit: 50, filter: "lists" });
+    expect(vendors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ root_domain: "newsletter.example", has_mailto_unsub: false }),
+      expect.objectContaining({ root_domain: "network.example", has_mailto_unsub: true }),
+    ]));
   });
 });
 

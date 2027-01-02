@@ -176,15 +176,13 @@ const visibleFindingSql = (
 
 // One indexed lookup by (type, value_normalized), counting company identities
 // rather than raw vendor rows so regional domains do not fake wider presence.
-// Takes the value's type/value expressions so the per-company summary and the
-// mailbox-wide overview count company spread the exact same way.
-const crossCompanyCountSql = (typeExpr: string, valueExpr: string): string => `(
+const CROSS_COMPANY_COUNT_SQL = `(
   SELECT COUNT(DISTINCT ${companyIdSql("v2")})
   FROM pii_findings f2
-  JOIN messages m2 ON f2.message_id = m2.id
+  CROSS JOIN messages m2 ON f2.message_id = m2.id
   JOIN vendors v2 ON m2.vendor_id = v2.id
-  WHERE f2.type = ${typeExpr}
-    AND f2.value_normalized = ${valueExpr}
+  WHERE f2.type = f.type
+    AND f2.value_normalized = f.value_normalized
     AND ${visibleFindingSql("f2", "v2", "either")}
 )`;
 
@@ -257,6 +255,13 @@ export function getProfileCountry(): string | undefined {
   return row?.country ?? undefined;
 }
 
+// SQLite keeps CROSS JOINs in order. Count once per vendor, then look up
+// findings by message instead of scanning all findings of a requested type.
+const VENDOR_FINDINGS_FROM = `
+  FROM (SELECT COUNT(*) AS n FROM messages WHERE vendor_id = vendors.id) AS vendor_total
+  CROSS JOIN messages m ON m.vendor_id = vendors.id
+  CROSS JOIN pii_findings f ON f.message_id = m.id`;
+
 interface VendorObservedOptions {
   type?: PiiType;
   nonEmailOnly?: boolean;
@@ -269,10 +274,7 @@ interface VendorObservedOptions {
 export function vendorHasObservedPiiSql(
   options: VendorObservedOptions = {},
 ): SqlCondition {
-  const filters = [
-    "m.vendor_id = vendors.id",
-    visibleFindingSql("f", "vendors"),
-  ];
+  const filters = [visibleFindingSql("f", "vendors")];
   const params: Array<string | number> = [];
 
   if (options.type) {
@@ -295,23 +297,25 @@ export function vendorHasObservedPiiSql(
   // evidence: one held at a single company reads as that company's own
   // reference number, so it only counts when it spans more than one.
   const identifierEscape = options.primaryOnly
-    ? `(${IS_IDENTIFIER_SQL} AND ${crossCompanyCountSql("f.type", "f.value_normalized")} > 1)`
+    ? `(${IS_IDENTIFIER_SQL} AND ${CROSS_COMPANY_COUNT_SQL} > 1)`
     : IS_IDENTIFIER_SQL;
 
-  return {
-    sql: `EXISTS (
-      SELECT 1
-      FROM pii_findings f
-      JOIN messages m ON f.message_id = m.id
-      CROSS JOIN (
-        SELECT COUNT(*) AS n FROM messages WHERE vendor_id = vendors.id
-      ) AS vendor_total
-      WHERE ${filters.join("\n        AND ")}
+  // For a filter restricted to a spread-exempt type, the first visible
+  // finding is sufficient. Accounts admission still checks identifier spread.
+  const skipGrouping = !options.primaryOnly && options.type && SPREAD_EXEMPT_TYPES.includes(options.type);
+  const grouping = skipGrouping ? "" : `
       GROUP BY f.type, f.value_normalized
       HAVING ${profileMatchSql("f")}
          OR f.type = 'email'
          OR NOT ${PII_IS_FREQUENT_SQL}
-         OR ${identifierEscape}
+         OR ${identifierEscape}`;
+
+  return {
+    sql: `EXISTS (
+      SELECT 1
+      ${VENDOR_FINDINGS_FROM}
+      WHERE ${filters.join("\n        AND ")}
+      ${grouping}
       LIMIT 1
     )`,
     params,
@@ -338,18 +342,13 @@ export function vendorHasNotablePiiSql(homeCountry?: string): SqlCondition {
   return {
     sql: `EXISTS (
       SELECT 1
-      FROM pii_findings f
-      JOIN messages m ON f.message_id = m.id
-      CROSS JOIN (
-        SELECT COUNT(*) AS n FROM messages WHERE vendor_id = vendors.id
-      ) AS vendor_total
-      WHERE m.vendor_id = vendors.id
-        AND ${visibleFindingSql("f", "vendors")}
+      ${VENDOR_FINDINGS_FROM}
+      WHERE ${visibleFindingSql("f", "vendors")}
       GROUP BY f.type, f.value_normalized
       HAVING ${PII_SUMMARY_SHOWN_SQL}
          AND (
            ${profileMatchSql("f")}
-           OR ${crossCompanyCountSql("f.type", "f.value_normalized")} > 1
+           OR ${CROSS_COMPANY_COUNT_SQL} > 1
            OR (NOT ${isForeignFormat} AND NOT ${isFrequentIdentifier})
          )
       LIMIT 1
@@ -432,7 +431,7 @@ export function getVendorPiiSummary(vendorId: number): VendorPiiSummary {
               MAX(${profileMatchSql("f")}) AS isMatch,
               MAX(${suppressionMatchSql("f")}) AS isSuppressed,
               ${PII_IS_FREQUENT_SQL} AS frequentAtCompany,
-              ${crossCompanyCountSql("f.type", "f.value_normalized")} AS companyCount
+              ${CROSS_COMPANY_COUNT_SQL} AS companyCount
        ${VENDOR_VALUES_FROM}
        ORDER BY lastSeen DESC`,
     )
@@ -455,18 +454,17 @@ export function getVendorPiiSummary(vendorId: number): VendorPiiSummary {
 
 // The same values, across every company at once — the Data page.
 //
-// Two levels of grouping, because the per-company rules have to run first: the
-// inner group is exactly what one company's panel lists (same exclusions,
-// profile escape and spread rule), and the outer group merges that value across
-// companies into one row.
-// A per-vendor message total can't be a correlated CROSS JOIN at this level, so
-// it comes from one grouped pass over messages.
+// Count companies from all visible observations, just like CROSS_COMPANY_COUNT_SQL.
+// Only companies passing the spread rule contribute evidence to the displayed
+// row. Keeping both in this scan avoids looking up every message a second time.
 const GLOBAL_VALUES_CTE = `
   WITH vendor_totals AS (
     SELECT vendor_id, COUNT(*) AS n FROM messages GROUP BY vendor_id
   ),
   vendor_values AS (
     SELECT f.type AS type, f.value_normalized AS value,
+           ${companyIdSql("current_vendor")} AS company,
+           ${PII_SUMMARY_SHOWN_SQL} AS shown,
            MIN(f.id) AS ref,
            MAX(m.date) AS lastSeen,
            MAX(f.country) AS country,
@@ -477,13 +475,13 @@ const GLOBAL_VALUES_CTE = `
     JOIN vendor_totals vendor_total ON vendor_total.vendor_id = current_vendor.id
     WHERE ${visibleFindingSql("f", "current_vendor", "either")}
     GROUP BY current_vendor.id, f.type, f.value_normalized
-    ${PII_SUMMARY_HAVING}
   )`;
 
 // `ref` is the lowest finding id across the companies holding the value, so the
 // overview and its reveal path key rows identically — and, like every other ref,
 // it resolves to nothing more than the (type, value) pair it stands for.
-const GLOBAL_VALUES_GROUP = `FROM vendor_values vv GROUP BY type, value`;
+const GLOBAL_VALUE_REF = "MIN(ref) FILTER (WHERE shown)";
+const GLOBAL_VALUES_GROUP = "FROM vendor_values vv GROUP BY type, value HAVING MAX(shown)";
 
 interface GlobalValueRow extends GroupedValueRow {
   isSuppressed: number;
@@ -496,13 +494,13 @@ export function getPiiOverview(): PiiOverview {
   const rows = getDb()
     .prepare(
       `${GLOBAL_VALUES_CTE}
-       SELECT type, value, MIN(ref) AS ref,
-              MAX(lastSeen) AS lastSeen,
-              MAX(country) AS country,
-              MAX(${profileMatchSql("vv", "value")}) AS isMatch,
-              MAX(${suppressionMatchSql("vv", "value")}) AS isSuppressed,
-              MAX(frequentAtCompany) AS frequentAtCompany,
-              ${crossCompanyCountSql("vv.type", "vv.value")} AS companyCount
+       SELECT type, value, ${GLOBAL_VALUE_REF} AS ref,
+              MAX(lastSeen) FILTER (WHERE shown) AS lastSeen,
+              MAX(country) FILTER (WHERE shown) AS country,
+              ${profileMatchSql("vv", "value")} AS isMatch,
+              ${suppressionMatchSql("vv", "value")} AS isSuppressed,
+              MAX(frequentAtCompany) FILTER (WHERE shown) AS frequentAtCompany,
+              COUNT(DISTINCT company) AS companyCount
        ${GLOBAL_VALUES_GROUP}
        ORDER BY lastSeen DESC`,
     )
@@ -581,7 +579,7 @@ export function revealVendorPiiValues(vendorId: number): PiiRevealedValue[] {
 export function revealPiiValues(): PiiRevealedValue[] {
   return getDb()
     .prepare(
-      `${GLOBAL_VALUES_CTE} SELECT MIN(ref) AS ref, value ${GLOBAL_VALUES_GROUP}`,
+      `${GLOBAL_VALUES_CTE} SELECT ${GLOBAL_VALUE_REF} AS ref, value ${GLOBAL_VALUES_GROUP}`,
     )
     .all() as PiiRevealedValue[];
 }

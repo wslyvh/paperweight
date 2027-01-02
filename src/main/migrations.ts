@@ -462,12 +462,9 @@ export async function runMigrations(): Promise<void> {
 }
 
 /**
- * Post-v1.2.0 — covering indexes for mailbox navigation. Run from initSchema
- * after column migrations, for both new accounts and existing account opens.
- * Metadata queries avoid loading message rows containing bodies and headers.
- * Existing indexes make subsequent opens a no-op; no mailbox rows change.
- * Rollback: drop these three indexes and restore messages(vendor_id) and
- * pii_findings(type, value_normalized) under their former index names.
+ * Covering indexes for mailbox navigation. Run after column migrations on
+ * both new and existing stores. Build replacements before dropping older
+ * prefixes so a failed upgrade leaves the previous indexes in place.
  */
 export function migrateQueryIndexes(d: Database.Database): void {
   d.transaction(() => {
@@ -476,11 +473,22 @@ export function migrateQueryIndexes(d: Database.Database): void {
         ON messages(id, vendor_id, date);
       CREATE INDEX IF NOT EXISTS idx_messages_vendor_metadata
         ON messages(vendor_id, id, type, date, sender_email);
+      CREATE INDEX IF NOT EXISTS idx_messages_vendor_unsubscribe
+        ON messages(vendor_id, id) WHERE unsubscribe_method != 'none' AND unsubscribe_url IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_messages_rfc_vendor
+        ON messages(vendor_id) WHERE unsubscribe_method = 'rfc8058';
+      CREATE INDEX IF NOT EXISTS idx_messages_mailto_vendor
+        ON messages(vendor_id) WHERE unsubscribe_method = 'list-unsubscribe' AND unsubscribe_url LIKE 'mailto:%';
       CREATE INDEX IF NOT EXISTS idx_pii_findings_value_metadata
         ON pii_findings(type, value_normalized, in_footer, in_quoted_text,
                         self_reference, message_id, country);
+      CREATE INDEX IF NOT EXISTS idx_pii_by_message_metadata
+        ON pii_findings(message_id, type, value_normalized, in_footer,
+                        in_quoted_text, self_reference, country);
       DROP INDEX IF EXISTS idx_messages_vendor;
+      DROP INDEX IF EXISTS idx_messages_unsubscribe_method;
       DROP INDEX IF EXISTS idx_pii_findings_type_value;
+      DROP INDEX IF EXISTS idx_pii_findings_message;
     `);
   })();
 }

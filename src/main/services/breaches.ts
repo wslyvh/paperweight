@@ -25,18 +25,36 @@ function subdomainPattern(domain: string): RegExp {
 }
 
 function createLookup(rows: BreachRow[]) {
-  const patterns = rows
-    .filter((row) => typeof row.domain === "string")
-    .map((row) => ({ row, suffix: subdomainPattern(row.domain) }));
+  // Keep the catalogue position so nested matches and duplicate domains can
+  // be returned in the original breach-date order.
+  const domains = new Map<string, number[]>();
+  const patterns = new Map<number, RegExp>();
+  rows.forEach(({ domain }, index) => {
+    if (typeof domain !== "string") return;
+    if (/[%_]/.test(domain)) {
+      patterns.set(index, subdomainPattern(domain));
+      return;
+    }
+    const key = foldAscii(domain);
+    const group = domains.get(key);
+    if (group) group.push(index);
+    else domains.set(key, [index]);
+  });
   const matches = new Map<string, BreachRow[]>();
   return {
     find(domain: string): BreachRow[] {
       const cached = matches.get(domain);
       if (cached) return cached;
       const folded = foldAscii(domain);
-      const result = patterns
-        .filter(({ row, suffix }) => row.domain === domain || suffix.test(folded))
-        .map(({ row }) => row);
+      const indices = domains.get(folded)?.filter(i => rows[i].domain === domain) ?? [];
+      for (let dot = folded.indexOf("."); dot >= 0; dot = folded.indexOf(".", dot + 1)) {
+        const group = domains.get(folded.slice(dot + 1));
+        if (group) indices.push(...group);
+      }
+      for (const [i, pattern] of patterns) {
+        if (rows[i].domain === domain || pattern.test(folded)) indices.push(i);
+      }
+      const result = indices.sort((a, b) => a - b).map(i => rows[i]);
       matches.set(domain, result);
       return result;
     },

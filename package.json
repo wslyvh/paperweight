@@ -40,7 +40,9 @@
     "files": [
       "out/**/*",
       "!node_modules/**/{test,tests,__tests__,fixtures}/**",
-      "!node_modules/**/*.{test,spec}.{js,cjs,mjs,ts,tsx}"
+      "!node_modules/**/*.{test,spec}.{js,cjs,mjs,ts,tsx}",
+      "!node_modules/**/*.{map,d.cts,d.mts,tsbuildinfo}",
+      "!node_modules/better-sqlite3-multiple-ciphers/{deps,src}/**/*"
     ],
     "extraResources": [
       {
@@ -69,6 +71,10 @@
       }
     ],
     "mac": {
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{linux*,win32}-*.node"
+      ],
       "target": [
         {
           "target": "dmg",
@@ -93,12 +99,20 @@
       "notarize": true
     },
     "win": {
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{linux*,darwin}-*.node"
+      ],
       "target": [
         "nsis"
       ],
       "icon": "build/icon.ico"
     },
     "linux": {
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{win32,darwin}-*.node"
+      ],
       "syncDesktopName": true,
       "target": [
         "AppImage",

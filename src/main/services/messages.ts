@@ -250,15 +250,11 @@ export function markListUnsubscribed(vendorId: number, url: string): void {
   insertActionLog(vendorId, "unsubscribed", rows.count, 0, undefined, url);
 }
 
-export function deleteVendorMessages(vendorId: number, types?: MessageType[]): { count: number; sizeBytes: number } {
-  const d = getDb();
+export function deleteVendorMessages(vendorId: number, ids: string[], types?: MessageType[]): number {
   const typeFilter = types?.length ? ` AND type IN (${types.map(() => "?").join(", ")})` : "";
-  const params: (number | string)[] = types?.length ? [vendorId, ...types] : [vendorId];
-  const rows = d.prepare(
-    `SELECT COUNT(*) as count, COALESCE(SUM(size_bytes), 0) as total_size FROM messages WHERE vendor_id = ?${typeFilter}`
-  ).get(...params) as { count: number; total_size: number };
-  d.prepare(`DELETE FROM messages WHERE vendor_id = ?${typeFilter}`).run(...params);
-  return { count: rows.count, sizeBytes: rows.total_size };
+  return getDb().prepare(
+    `DELETE FROM messages WHERE vendor_id = ? AND id IN (SELECT value FROM json_each(?))${typeFilter}`
+  ).run(vendorId, JSON.stringify(ids), ...(types ?? [])).changes;
 }
 
 export function getMessageIdsByVendor(vendorId: number, types?: MessageType[]): string[] {

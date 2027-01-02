@@ -50,12 +50,8 @@ export default function Settings() {
   const [launch, setLaunch] = useState(() => window.api.getSettings());
   const { autoLaunch, launchMinimized, closeToTray } = launch;
   const [colorTheme, setColorTheme] = useState<ColorTheme>(readColorTheme);
-  const [agentAccess, setAgentAccess] = useState<AgentAccess>(
-    () => window.api.getSettings().agentAccess ?? "off",
-  );
-  const [agentMaskPersonalData, setAgentMaskPersonalData] = useState(
-    () => window.api.getSettings().agentMaskPersonalData !== false,
-  );
+  const [agentAccess, setAgentAccess] = useState<AgentAccess>(launch.agentAccess ?? "off");
+  const [agentMaskPersonalData, setAgentMaskPersonalData] = useState(launch.agentMaskPersonalData !== false);
   const [showAgentActionsModal, setShowAgentActionsModal] = useState(false);
   const [showAgentUnmaskModal, setShowAgentUnmaskModal] = useState(false);
   const [mcpSetup, setMcpSetup] = useState<McpSetup>();

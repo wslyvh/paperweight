@@ -787,6 +787,25 @@ describe("spread rule — a value the company repeats at itself", () => {
 });
 
 describe("getPiiOverview — every company at once", () => {
+  it("counts a second company without letting its boilerplate replace the evidence", () => {
+    const frequent = insertVendor("repeat.example");
+    const single = insertVendor("single.example");
+    const address = "4 sample street exampleton";
+    for (let i = 0; i < 5; i++) {
+      insertMsg(`repeat-${i}`, frequent, 200 + i);
+      insertFinding(`repeat-${i}`, "address", address);
+    }
+    expect(getPiiOverview().values).toEqual([]);
+    expect(revealPiiValues()).toEqual([]);
+
+    insertMsg("single", single, 100);
+    const ref = insertFinding("single", "address", address);
+    expect(getPiiOverview().values).toEqual([
+      expect.objectContaining({ ref, companyCount: 2, lastSeen: 100 }),
+    ]);
+    expect(revealPiiValues()).toEqual([{ ref, value: address }]);
+  });
+
   it("merges a value held by several companies into one row", () => {
     const a = insertVendor("a.com");
     const b = insertVendor("b.com");

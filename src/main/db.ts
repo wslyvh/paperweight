@@ -193,7 +193,6 @@ export function initSchema(d: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_type ON messages(type);
     CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status);
-    CREATE INDEX IF NOT EXISTS idx_messages_unsubscribe_method ON messages(unsubscribe_method) WHERE unsubscribe_method IS NOT NULL AND unsubscribe_method != 'none';
 
     CREATE TABLE IF NOT EXISTS gdpr_cases (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -269,9 +268,6 @@ export function initSchema(d: Database.Database) {
       self_reference INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
     );
-
-    CREATE INDEX IF NOT EXISTS idx_pii_findings_message ON pii_findings(message_id);
-
   `);
 
   migrateActionLog(d);

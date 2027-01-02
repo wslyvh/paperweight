@@ -417,10 +417,13 @@ async function bulkActionVendorMessages(
             error: "One or more mailbox operations failed. Local records were kept.",
           };
         }
-        const { count } = deleteVendorMessages(vendorId, types);
-        updateVendorStats(vendorId);
-        updateVendorFlags(vendorId);
-        if (count > 0) insertActionLog(vendorId, actionType, count, 0);
+        // Sync may have added matching mail while the provider was moving these IDs.
+        getDb().transaction(() => {
+          const count = deleteVendorMessages(vendorId, ids, types);
+          updateVendorStats(vendorId);
+          updateVendorFlags(vendorId);
+          if (count > 0) insertActionLog(vendorId, actionType, count, 0);
+        })();
         actionLog.info(`${label}: done for vendor ${vendorId}`);
         return { success: true };
       } catch (err) {

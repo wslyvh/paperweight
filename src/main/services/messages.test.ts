@@ -7,6 +7,7 @@ vi.mock("../credentials", () => ({ emailToFileKey: vi.fn() }));
 import { getDb, initDb } from "../db";
 import { queryVendors, updateVendorFlags } from "./vendors";
 import {
+  deleteVendorMessages,
   getAllUnsubscribeMethodsForVendor,
   getMessageDetail,
   getMessageById,
@@ -296,6 +297,20 @@ describe("insertMessageVendor — upsert on overlap re-sync", () => {
 });
 
 describe("destructive marketing action scope", () => {
+  it("only removes submitted messages still in scope after a sync", () => {
+    const vid = insertVendor("network.example");
+    const types = [...MARKETING_ACTION_TYPES];
+    insertMessageVendor(bodylessMessage("submitted"), vid);
+    insertMessageVendor(bodylessMessage("gone"), vid);
+    const submitted = getMessageIdsByVendor(vid, types);
+
+    getDb().exec("DELETE FROM messages WHERE id = 'gone'");
+    insertMessageVendor(bodylessMessage("incoming"), vid);
+
+    expect(deleteVendorMessages(vid, submitted, types)).toBe(1);
+    expect(getMessageIdsByVendor(vid)).toEqual(["incoming"]);
+  });
+
   it("selects promotions without sweeping in social notifications", () => {
     const vid = insertVendor("network.example");
     insertMessageVendor(

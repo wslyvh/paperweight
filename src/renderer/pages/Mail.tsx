@@ -527,14 +527,14 @@ export default function Mail() {
             )}
             {batch.kind === "spam" && (
               <p>
-                Spam reporting works best for unsolicited mail. For lists you
-                signed up for, unsubscribing is more effective and respectful.
+                Report marketing emails from the selected senders as spam?
+                If you signed up for these lists, consider unsubscribing instead.
               </p>
             )}
             {batch.kind === "trash" && (
               <p>
-                These senders will continue emailing you. Consider unsubscribing
-                first to stop receiving new emails.
+                Move marketing emails from the selected senders to trash?
+                This won’t unsubscribe you.
               </p>
             )}
           </ActionModal>
@@ -671,7 +671,7 @@ export default function Mail() {
           >
             <p>
               No unsubscribe link was found for <strong>{name}</strong>. You can
-              report it as spam instead.
+              report their marketing emails as spam instead.
             </p>
             {modalError && <p className="text-error text-sm mt-2">{modalError}</p>}
           </ActionModal>
@@ -705,7 +705,7 @@ export default function Mail() {
           loading={actionLoading}
         >
           <p>
-            Are you sure you want to report <strong>{name}</strong> as spam?
+            Report marketing emails from <strong>{name}</strong> as spam?
           </p>
           {modalError && <p className="text-error text-sm mt-2">{modalError}</p>}
         </ActionModal>
@@ -725,8 +725,7 @@ export default function Mail() {
           loading={actionLoading}
         >
           <p>
-            Are you sure you want to move all {vendor.message_count} emails from{" "}
-            <strong>{name}</strong> to trash?
+            Move marketing emails from <strong>{name}</strong> to trash?
           </p>
           {modalError && <p className="text-error text-sm mt-2">{modalError}</p>}
         </ActionModal>

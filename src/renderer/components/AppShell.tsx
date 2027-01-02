@@ -56,14 +56,11 @@ export default function AppShell() {
     window.api.getUnseenCaseReplyCount().then(setUnseenCaseReplies);
   }, []);
 
-  // Refresh on mount, whenever a sync finishes (new replies may have landed),
-  // and on navigation (viewing a case clears its unseen flag).
+  // The pathname effect below also handles the initial load.
   useEffect(() => {
-    refreshUnseenCaseReplies();
-    const unsub = window.api.onSyncProgress((status) => {
+    return window.api.onSyncProgress((status) => {
       if (!status.running) refreshUnseenCaseReplies();
     });
-    return unsub;
   }, [refreshUnseenCaseReplies]);
 
   useEffect(() => {
